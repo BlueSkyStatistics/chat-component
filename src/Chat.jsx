@@ -116,6 +116,7 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
     const [models, setModels] = useState([])
     const [credentials, setCredentials] = useState([])
     const [selectedModel, setSelectedModel] = useState(null)
+    const [modelNotice, setModelNotice] = useState('')
     const [isStreaming, setIsStreaming] = useState(false)
     const [pendingAttachments, setPendingAttachments] = useState([])
     const [isPinnedToBottom, setIsPinnedToBottom] = useState(true)
@@ -389,6 +390,14 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
         setCredentials(migrated.credentials)
         const selectedId = getSelectedModelId(migrated.models, savedModelId)
         const next = migrated.models.find((model) => model.id === selectedId) || null
+        // The saved model is gone (removed, or no longer offered by the organization): the first
+        // model took its place, so say which.
+        const savedStillOffered = !savedModelId || migrated.models.some((model) =>
+            model.id === savedModelId || makeLegacyModelId(model) === savedModelId
+        )
+        if (!savedStillOffered && next) {
+            setModelNotice(`Your previous model is no longer available. Switched to ${next.name}.`)
+        }
         setSelectedModel(next)
         await provider.saveSelectedModel(selectedId)
     }, []);
@@ -1341,6 +1350,14 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                 </div>
             </div>
 
+            {modelNotice && (
+                <div className="chat-model-notice" role="status">
+                    <span>{modelNotice}</span>
+                    <button type="button" className="chat-model-notice-dismiss" onClick={() => setModelNotice('')} aria-label="Dismiss">
+                        <i className="fas fa-times" aria-hidden="true"></i>
+                    </button>
+                </div>
+            )}
             <div className="chat-messages-shell flex-grow-1 position-relative">
                 <div className="chat-messages py-2" ref={chatMessagesRef}>
                     {groupMessagesForRender(messages, {showToolCalls}).map((item) => (
@@ -1459,6 +1476,14 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                     onSave={handleSaveSettings}
                     onClose={() => setShowSettings(false)}
                     addModelFormVisible={options.addModelsAllowed}
+                    selectedModelId={selectedModel ? makeModelId(selectedModel) : null}
+                    onSelectModel={(modelId) => {
+                        const model = models.find((item) => makeModelId(item) === modelId)
+                        if (model) {
+                            setSelectedModel(model)
+                            setModelNotice('')
+                        }
+                    }}
                 />
             )}
             {hasConversationStorage && showConversations && (

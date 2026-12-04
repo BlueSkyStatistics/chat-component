@@ -511,3 +511,34 @@
 .chat-header-group {
     min-width: 0;
 }
+
+/* "Your previous model is no longer available" notice under the header */
+.chat-model-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 6px 12px 0;
+    padding: 6px 6px 6px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.4;
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.chat-model-notice-dismiss {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.chat-model-notice-dismiss:hover {
+    background: rgba(146, 64, 14, 0.12);
+}

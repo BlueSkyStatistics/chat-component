@@ -16,7 +16,7 @@ vi.mock('./attachmentFormatters', () => ({
 }))
 vi.mock('./utils/modelConfig', () => ({
     getRuntimeModel: (model) => model,
-    getSelectedModelId: (models, savedId) => savedId || models[0]?.id || null,
+    getSelectedModelId: (models, savedId) => models.find((model) => model.id === savedId)?.id || models[0]?.id || null,
     makeLegacyModelId: (model) => model?.name || 'legacy-model',
     migrateModelConfiguration: (models, credentials) => ({changed: false, models, credentials}),
 }))
@@ -351,5 +351,41 @@ describe('Chat request errors', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Stop'}))
         await waitFor(() => expect(screen.getByRole('button', {name: 'Send'})).toBeTruthy())
         expect(errorTexts(container)).toHaveLength(0)
+    })
+})
+
+describe('Chat model fallback notice', () => {
+    afterEach(() => cleanup())
+
+    const renderWithSaved = async (savedModelId) => {
+        const modelStorage = {...makeModelStorage(), getSelectedModel: vi.fn().mockResolvedValue(savedModelId)}
+        render(
+            <Chat
+                modelStorage={modelStorage}
+                conversationStorage={null}
+                onConversationError={() => {}}
+                options={{addModelsAllowed: true}}
+                messageStreamingHandler={vi.fn()}
+            />
+        )
+        await waitFor(() => expect(modelStorage.saveSelectedModel).toHaveBeenCalled())
+        return modelStorage
+    }
+
+    it('says which model took over when the saved one is gone, and can be dismissed', async () => {
+        const modelStorage = await renderWithSaved('removed-model')
+        expect(modelStorage.saveSelectedModel).toHaveBeenCalledWith('model-1')
+        expect((await screen.findByText(/no longer available/)).textContent)
+            .toBe('Your previous model is no longer available. Switched to Test model.')
+        fireEvent.click(screen.getByRole('button', {name: 'Dismiss'}))
+        expect(screen.queryByText(/no longer available/)).toBeNull()
+    })
+
+    it('stays quiet when the saved model is still offered or nothing was saved', async () => {
+        await renderWithSaved('model-1')
+        expect(screen.queryByText(/no longer available/)).toBeNull()
+        cleanup()
+        await renderWithSaved(null)
+        expect(screen.queryByText(/no longer available/)).toBeNull()
     })
 })
