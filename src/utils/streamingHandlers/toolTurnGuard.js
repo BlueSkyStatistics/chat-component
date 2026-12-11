@@ -14,7 +14,7 @@ export const TOOL_LIMITS = {
     turnBudgetChars: 60000,
     maxCallsPerTurn: 20,
     maxImagesPerTurn: 4,
-    keepRecentRounds: 1,
+    keepRecentRounds: 10,
 }
 
 const IMAGE_PLACEHOLDER = '[image omitted from text; attached as an image in the following message]'

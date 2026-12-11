@@ -3,7 +3,7 @@ import {createToolTurnGuard} from './toolTurnGuard'
 import {httpErrorFromResponse, streamEventErrorMessage} from './requestErrors'
 
 const asToolCallId = (toolCall, index) => toolCall?.id || `tool-call-${index}`
-const MAX_TOOL_ROUNDS = 6
+const MAX_TOOL_ROUNDS = 10
 
 const apiCallStreaming = async (
     messages,
