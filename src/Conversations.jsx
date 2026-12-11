@@ -6,6 +6,7 @@ import {
     exportConversationAsHtml,
     parseImportedConversations,
 } from './utils/conversationIO'
+import BskyDialog, {Icons} from './components/BskyDialog'
 
 const formatDateTime = (ts) => {
     if (!ts) return ''
@@ -114,18 +115,6 @@ function Conversations({
         refresh()
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [conversationStorage])
-
-    // Close on Escape for keyboard users.
-    useEffect(() => {
-        const handler = (e) => {
-            if (e.key === 'Escape') {
-                e.stopPropagation()
-                onClose?.()
-            }
-        }
-        window.addEventListener('keydown', handler)
-        return () => window.removeEventListener('keydown', handler)
-    }, [onClose])
 
     const handleRestore = async (id, close = true) => {
         if (onRestore) await onRestore(id)
@@ -268,232 +257,133 @@ function Conversations({
         }
     }
 
+    const deleteClick = async (id) => {
+        if (confirmDeleteId === id) await handleDelete(id)
+        else setConfirmDeleteId(id)
+    }
+
     return (
-        <>
-            {/* Clicking the backdrop dismisses the modal, matching Bootstrap's default behaviour. */}
-            <div
-                className="modal-backdrop fade show"
-                style={{zIndex: 1040}}
-                onClick={onClose}
-            ></div>
-
-            <div
-                className="modal d-block"
-                tabIndex="-1"
-                style={{zIndex: 1050}}
-                onMouseDown={(e) => {
-                    // Only close when the mousedown originated on the dialog
-                    // wrapper itself (i.e. the dim area); clicks that start
-                    // inside .modal-content must never dismiss the modal.
-                    if (e.target === e.currentTarget) onClose?.()
-                }}
-            >
-                <div
-                    className="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg"
-                    onMouseDown={(e) => e.stopPropagation()}
-                >
-                    <div className="modal-content">
-                        <div className="modal-header">
-                            <h5 className="modal-title">
-                                <i className="fas fa-comments me-2"></i>
-                                Conversations
-                            </h5>
-                            <button type="button" className="btn-close" onClick={onClose} aria-label="Close"></button>
-                        </div>
-
-                        <div className="modal-body">
-                            <div className="d-flex flex-wrap gap-2 mb-3">
-                                <button className="btn btn-primary btn-sm" onClick={handleNew}>
-                                    <i className="fas fa-plus me-1"></i> New Conversation
-                                </button>
-                                <button className="btn btn-secondary btn-sm" onClick={handleImportClick}>
-                                    <i className="fas fa-file-import me-1"></i> Import
-                                </button>
-                                <button
-                                    className="btn btn-secondary btn-sm"
-                                    onClick={handleExportAll}
-                                    disabled={conversations.length === 0}
-                                    title="Export all conversations as a JSON file"
-                                >
-                                    <i className="fas fa-file-export me-1"></i> Export All
-                                </button>
-                                <button
-                                    className="btn btn-secondary btn-sm"
-                                    onClick={handleExportAllAsHtml}
-                                    disabled={conversations.length === 0}
-                                    title="Export all conversations as a self-contained HTML viewer"
-                                >
-                                    <i className="fas fa-file-code me-1"></i> Export All (HTML)
-                                </button>
-                                <div className="form-check form-switch d-flex align-items-center ms-auto mb-0"
-                                     title="Include tool call steps (arguments and results) in exported files">
-                                    <input
-                                        className="form-check-input me-2"
-                                        type="checkbox"
-                                        role="switch"
-                                        id="export-include-tool-calls"
-                                        checked={includeToolCalls}
-                                        onChange={(e) => setIncludeToolCalls(e.target.checked)}
-                                    />
-                                    <label className="form-check-label small" htmlFor="export-include-tool-calls">
-                                        Include tool calls in exports
-                                    </label>
-                                </div>
-                                <input
-                                    ref={fileInputRef}
-                                    type="file"
-                                    accept="application/json,.json"
-                                    style={{display: 'none'}}
-                                    onChange={handleImportChange}
-                                />
-                            </div>
-
-                            {error && (
-                                <div className="alert alert-danger py-2 small mb-2" role="alert">
-                                    {error}
-                                </div>
-                            )}
-                            {importError && (
-                                <div className="alert alert-danger py-2 small mb-2" role="alert">
-                                    Import failed: {importError}
-                                </div>
-                            )}
-                            {importSuccess && (
-                                <div className="alert alert-success py-2 small mb-2" role="alert">
-                                    {importSuccess}
-                                </div>
-                            )}
-
-                            {loading ? (
-                                <p className="text-muted small mb-0">Loading conversations&hellip;</p>
-                            ) : conversations.length === 0 ? (
-                                <p className="text-muted small mb-0">
-                                    No saved conversations yet. Start chatting and your conversation will be saved
-                                    automatically.
-                                </p>
-                            ) : (
-                                <div className="list-group">
-                                    {conversations.map((meta) => {
-                                        const isActive = meta.id === activeConversationId
-                                        const isRenaming = renamingId === meta.id
-                                        const isConfirmingDelete = confirmDeleteId === meta.id
-                                        return (
-                                            <a
-                                                key={meta.id}
-                                                className={`list-group-item list-group-item-action ${isActive ? 'list-group-item-primary' : ''}`}
-                                                href={'#'}
-                                                onClick={(e) => e.preventDefault() || handleRestore(meta.id, false)}
-                                            >
-                                                <div className="d-flex justify-content-between align-items-start gap-2">
-                                                    <div className="flex-grow-1 min-w-0">
-                                                        {isRenaming ? (
-                                                            <div className="d-flex gap-2 align-items-center">
-                                                                <input
-                                                                    type="text"
-                                                                    className="form-control form-control-sm"
-                                                                    value={renameValue}
-                                                                    autoFocus
-                                                                    onChange={(e) => setRenameValue(e.target.value)}
-                                                                    onKeyDown={(e) => {
-                                                                        if (e.key === 'Enter') commitRename()
-                                                                        if (e.key === 'Escape') setRenamingId(null)
-                                                                    }}
-                                                                />
-                                                                <button
-                                                                    className="btn btn-sm btn-success"
-                                                                    onClick={commitRename}
-                                                                    title="Save name"
-                                                                >
-                                                                    <i className="fas fa-check"></i>
-                                                                </button>
-                                                                <button
-                                                                    className="btn btn-sm btn-light"
-                                                                    onClick={() => setRenamingId(null)}
-                                                                    title="Cancel"
-                                                                >
-                                                                    <i className="fas fa-times"></i>
-                                                                </button>
-                                                            </div>
-                                                        ) : (
-                                                            <>
-                                                                <div className="fw-semibold text-truncate"
-                                                                     title={meta.title}>
-                                                                    {isActive && (
-                                                                        <span className="badge bg-primary me-2">
-                                                                            Active
-                                                                        </span>
-                                                                    )}
-                                                                    {meta.title || 'Untitled'}
-                                                                </div>
-                                                                <div className="text-muted small">
-                                                                    {meta.messageCount ?? 0} message{meta.messageCount === 1 ? '' : 's'}
-                                                                    {meta.updatedAt ? ` \u00b7 updated ${formatDateTime(meta.updatedAt)}` : ''}
-                                                                    {meta.size ? ` \u00b7 ${formatFileSize(meta.size)}` : ''}
-                                                                </div>
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                    {!isRenaming && (
-                                                        <div className="d-flex align-items-center gap-2 flex-shrink-0">
-                                                            {isConfirmingDelete && (
-                                                                <span className="text-danger small">
-                                                                    Click again to confirm
-                                                                </span>
-                                                            )}
-                                                            <div className="btn-group btn-group-sm" role="group">
-                                                                <button
-                                                                    className="btn btn-outline-secondary"
-                                                                    onClick={() => beginRename(meta)}
-                                                                    title="Rename"
-                                                                >
-                                                                    <i className="fas fa-pen"></i>
-                                                                </button>
-                                                                <button
-                                                                    className="btn btn-outline-secondary"
-                                                                    onClick={() => handleExportOne(meta.id)}
-                                                                    title="Export as JSON"
-                                                                >
-                                                                    <i className="fas fa-file-export"></i>
-                                                                </button>
-                                                                <button
-                                                                    className="btn btn-outline-secondary"
-                                                                    onClick={() => handleExportOneAsHtml(meta.id)}
-                                                                    title="Export as HTML"
-                                                                >
-                                                                    <i className="fas fa-file-code"></i>
-                                                                </button>
-                                                                <button
-                                                                    className={`btn ${isConfirmingDelete ? 'btn-danger' : 'btn-outline-danger'}`}
-                                                                    onClick={async () => {
-                                                                        if (isConfirmingDelete) {
-                                                                            await handleDelete(meta.id)
-                                                                        } else {
-                                                                            setConfirmDeleteId(meta.id)
-                                                                        }
-                                                                    }}
-                                                                    onBlur={() => setConfirmDeleteId((cur) => (cur === meta.id ? null : cur))}
-                                                                    title={isConfirmingDelete ? 'Click again to confirm' : 'Delete conversation'}
-                                                                >
-                                                                    <i className="fas fa-trash-alt"></i>
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </a>
-                                        )
-                                    })}
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="modal-footer">
-                            <button onClick={onClose} className="btn btn-secondary">Close</button>
-                        </div>
-                    </div>
-                </div>
+        <BskyDialog
+            title="Conversations"
+            icon={<Icons.chats/>}
+            subtitle="Saved on this computer. Click a conversation to open it."
+            width={800}
+            onClose={onClose}
+            footer={(
+                <>
+                    <span className="bsky-ms-foot-note"><Icons.info/>Conversations save automatically.</span>
+                    <button type="button" className="bsky-ms-btn bsky-ms-btn-primary" onClick={onClose}>Done</button>
+                </>
+            )}
+        >
+            <div className="bsky-ms-toolbar">
+                <button type="button" className="bsky-ms-btn bsky-ms-btn-primary" onClick={handleNew}>
+                    <Icons.plus/>New conversation
+                </button>
+                <button type="button" className="bsky-ms-btn" onClick={handleImportClick}>
+                    <Icons.upload/>Import…
+                </button>
+                <button type="button" className="bsky-ms-btn" onClick={handleExportAll} disabled={conversations.length === 0}
+                        title="Export all conversations as a JSON file">
+                    <Icons.download/>Export all
+                </button>
+                <button type="button" className="bsky-ms-btn" onClick={handleExportAllAsHtml} disabled={conversations.length === 0}
+                        title="Export all conversations as a self-contained HTML viewer">
+                    <Icons.code/>Export all (HTML)
+                </button>
+                <label className="bsky-ms-check bsky-ms-toolbar-end" title="Include tool call steps (arguments and results) in exported files">
+                    <input type="checkbox" checked={includeToolCalls} onChange={(e) => setIncludeToolCalls(e.target.checked)}/>
+                    Include tool calls in exports
+                </label>
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    style={{display: 'none'}}
+                    onChange={handleImportChange}
+                />
             </div>
-        </>
+
+            {error && <div className="bsky-ms-alert bsky-ms-alert-error" role="alert">{error}</div>}
+            {importError && <div className="bsky-ms-alert bsky-ms-alert-error" role="alert">Import failed: {importError}</div>}
+            {importSuccess && <div className="bsky-ms-alert bsky-ms-alert-success" role="status">{importSuccess}</div>}
+
+            {loading ? (
+                <p className="bsky-ms-muted">Loading conversations…</p>
+            ) : conversations.length === 0 ? (
+                <div className="bsky-ms-card bsky-ms-empty-row bsky-ms-muted">
+                    No saved conversations yet. Start chatting and your conversation will be saved automatically.
+                </div>
+            ) : (
+                <ul className="bsky-ms-card bsky-ms-model-list bsky-ms-conv-list">
+                    {conversations.map((meta) => {
+                        const isActive = meta.id === activeConversationId
+                        const isRenaming = renamingId === meta.id
+                        const isConfirmingDelete = confirmDeleteId === meta.id
+                        const name = meta.title || 'Untitled'
+                        const details = [
+                            `${meta.messageCount ?? 0} message${meta.messageCount === 1 ? '' : 's'}`,
+                            meta.updatedAt ? `updated ${formatDateTime(meta.updatedAt)}` : '',
+                            meta.size ? formatFileSize(meta.size) : '',
+                        ].filter(Boolean).join(' · ')
+                        return (
+                            <li key={meta.id} className={`bsky-ms-conv-row ${isActive ? 'bsky-ms-conv-active' : ''}`}>
+                                {isRenaming ? (
+                                    <div className="bsky-ms-inline bsky-ms-conv-rename">
+                                        <label htmlFor={`bsky-conv-rename-${meta.id}`} className="bsky-ms-visually-hidden">Conversation name</label>
+                                        <input
+                                            id={`bsky-conv-rename-${meta.id}`}
+                                            type="text"
+                                            className="bsky-ms-input"
+                                            value={renameValue}
+                                            autoFocus
+                                            onChange={(e) => setRenameValue(e.target.value)}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') commitRename()
+                                                if (e.key === 'Escape') {
+                                                    e.preventDefault()
+                                                    setRenamingId(null)
+                                                }
+                                            }}
+                                        />
+                                        <button type="button" className="bsky-ms-btn" onClick={() => setRenamingId(null)}>Cancel</button>
+                                        <button type="button" className="bsky-ms-btn bsky-ms-btn-primary" onClick={commitRename}>Save</button>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <button type="button" className="bsky-ms-conv-open" onClick={() => handleRestore(meta.id, false)}
+                                                aria-current={isActive ? 'true' : undefined}>
+                                            <span className="bsky-ms-checklist-title">
+                                                <span className="bsky-ms-strong bsky-ms-truncate" title={name}>{name}</span>
+                                                {isActive && <span className="bsky-ms-pill bsky-ms-pill-info">Active</span>}
+                                            </span>
+                                            <span className="bsky-ms-muted bsky-ms-conv-meta">{details}</span>
+                                        </button>
+                                        {isConfirmingDelete && <span className="bsky-ms-error-text bsky-ms-conv-confirm" role="status">Click again to delete</span>}
+                                        <div className="bsky-ms-conv-actions">
+                                            <button type="button" className="bsky-ms-icon-btn" onClick={() => beginRename(meta)}
+                                                    aria-label={`Rename ${name}`} title="Rename"><Icons.pen/></button>
+                                            <button type="button" className="bsky-ms-icon-btn" onClick={() => handleExportOne(meta.id)}
+                                                    aria-label={`Export ${name} as JSON`} title="Export as JSON"><Icons.download/></button>
+                                            <button type="button" className="bsky-ms-icon-btn" onClick={() => handleExportOneAsHtml(meta.id)}
+                                                    aria-label={`Export ${name} as HTML`} title="Export as HTML"><Icons.code/></button>
+                                            <button
+                                                type="button"
+                                                className={`bsky-ms-icon-btn bsky-ms-icon-btn-danger ${isConfirmingDelete ? 'bsky-ms-icon-btn-armed' : ''}`}
+                                                onClick={() => deleteClick(meta.id)}
+                                                onBlur={() => setConfirmDeleteId((cur) => (cur === meta.id ? null : cur))}
+                                                aria-label={isConfirmingDelete ? `Confirm delete ${name}` : `Delete ${name}`}
+                                                title={isConfirmingDelete ? 'Click again to confirm' : 'Delete conversation'}
+                                            ><Icons.trash/></button>
+                                        </div>
+                                    </>
+                                )}
+                            </li>
+                        )
+                    })}
+                </ul>
+            )}
+        </BskyDialog>
     )
 }
 

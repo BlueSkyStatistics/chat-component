@@ -1,339 +1,312 @@
-import React, {useMemo, useState} from 'react'
-import {
-    createCredentialId,
-    createModelId,
-    getCredentialLabel,
-    OPENAI_MODEL_LIST_URL,
-    parseModelNames,
-} from './utils/modelConfig'
-import {listCredentialModels} from './utils/providers/modelListing'
-import CredentialFormSection from './settings/CredentialFormSection'
-import CredentialGroupCard from './settings/CredentialGroupCard'
+import React, {useEffect, useMemo, useRef, useState} from 'react'
+import {createCredentialId, getCredentialLabel} from './utils/modelConfig'
+import {getAzureAccessToken} from './utils/providers/azureAuth'
+import ConnectionCard from './settings/ConnectionCard'
+import ConnectionWizard from './settings/ConnectionWizard'
+import {AZURE_CHAT_SCOPE, PROVIDERS, applyModelSelection} from './settings/settingsModel'
+import './settings/Settings.css'
 
-const createCredentialForm = (provider = 'openai') => {
-    if (provider === 'azure') {
-        return {
-            provider,
-            label: '',
-            clientId: '',
-            tenantId: '',
-            resourceName: '',
-            chatScopes: 'https://cognitiveservices.azure.com/.default',
-            apiVersion: '2025-04-01-preview',
-            modelListEnabled: false,
-            modelListUrl: '',
-            modelListScopes: 'https://management.azure.com/.default',
-        }
-    }
-    if (provider === 'manual') {
-        return {
-            provider,
-            label: '',
-            endpoint: '',
-            apiKey: '',
-            modelListEnabled: false,
-            modelListUrl: '',
-        }
-    }
-    return {
-        provider: 'openai',
-        label: '',
-        apiKey: '',
-        modelListEnabled: true,
-        modelListUrl: OPENAI_MODEL_LIST_URL,
-    }
+const LockIcon = () => (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>
+    </svg>
+)
+
+/** Header, scrolling body and footer shared by every view of the dialog. */
+function DialogFrame({title, subtitle, header, error, body, footer, onClose}) {
+    return (
+        <>
+            <div className="bsky-ms-band">
+                <div className="bsky-ms-head">
+                    <div className="bsky-ms-head-text">
+                        <h2 id="bsky-ms-title" className="bsky-ms-title">{title}</h2>
+                        {subtitle && <p className="bsky-ms-subtitle">{subtitle}</p>}
+                    </div>
+                    <button type="button" className="bsky-ms-icon-btn bsky-ms-close" onClick={onClose} aria-label="Close">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                    </button>
+                </div>
+                {header}
+            </div>
+            <div className="bsky-ms-body">
+                {error && <div className="bsky-ms-alert bsky-ms-alert-error" role="alert">{error}</div>}
+                {body}
+            </div>
+            <div className="bsky-ms-foot">{footer}</div>
+        </>
+    )
 }
 
+function ModelInUse({groups, selectedModelId, onSelectModel, editable}) {
+    const hasModels = groups.some((group) => group.models.length)
+    if (!hasModels) {
+        return (
+            <div className="bsky-ms-in-use">
+                <span className="bsky-ms-in-use-label">Model in use</span>
+                <span className="bsky-ms-muted">
+                    {editable ? 'No model yet. Add a connection to get started.' : 'Your organization has not provided any models yet. Contact your IT team.'}
+                </span>
+            </div>
+        )
+    }
+    return (
+        <div className="bsky-ms-in-use">
+            <label htmlFor="bsky-ms-model-in-use" className="bsky-ms-in-use-label">Model in use</label>
+            <select
+                id="bsky-ms-model-in-use"
+                className="bsky-ms-select"
+                value={selectedModelId || ''}
+                onChange={(event) => onSelectModel?.(event.target.value)}
+            >
+                {!selectedModelId && <option value="">Choose a model</option>}
+                {groups.filter((group) => group.models.length).map((group) => (
+                    <optgroup key={group.key} label={group.label}>
+                        {group.models.map((model) => (
+                            <option key={model.id} value={model.id}>{model.name}</option>
+                        ))}
+                    </optgroup>
+                ))}
+            </select>
+        </div>
+    )
+}
 
-function Settings({models, credentials, onSave, onClose, addModelFormVisible}) {
-    const [credentialProvider, setCredentialProvider] = useState('openai')
-    const [credentialForm, setCredentialForm] = useState(() => createCredentialForm())
-    const [editingCredentialId, setEditingCredentialId] = useState(null)
-    const [showCredentialForm, setShowCredentialForm] = useState(false)
-    const [draftModelsByCredential, setDraftModelsByCredential] = useState({})
-    const [listedModelsByCredential, setListedModelsByCredential] = useState({})
-    const [listingCredentialId, setListingCredentialId] = useState(null)
-    const [listErrorByCredential, setListErrorByCredential] = useState({})
+function ProviderChoices({onPick}) {
+    return (
+        <div className="bsky-ms-empty">
+            <div className="bsky-ms-empty-text">
+                <h3 className="bsky-ms-h3">Connect an AI provider to get started</h3>
+                <p className="bsky-ms-muted">The AI Assistant needs a model to talk to. Choose where yours comes from; you can add more later.</p>
+            </div>
+            {PROVIDERS.map((provider) => (
+                <button key={provider.id} type="button" className="bsky-ms-choice" onClick={() => onPick(provider.id)}>
+                    <span className={`bsky-ms-tile ${provider.id === 'azure' ? 'bsky-ms-tile-azure' : ''}`} aria-hidden="true">{provider.tile}</span>
+                    <span className="bsky-ms-option-text">
+                        <span className="bsky-ms-strong">{provider.name}</span>
+                        <span className="bsky-ms-muted">{provider.summary}</span>
+                    </span>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                </button>
+            ))}
+        </div>
+    )
+}
+
+/**
+ * The AI models dialog. `addModelFormVisible` false = the organization manages models: the user
+ * can only choose between them. Every change is saved straight away through onSave.
+ */
+function Settings({models, credentials, onSave, onClose, addModelFormVisible, selectedModelId, onSelectModel}) {
+    const editable = !!addModelFormVisible
+    // {name: 'home'} or {name: 'wizard', mode: 'add' | 'edit' | 'models', credentialId?, provider?}
+    const [view, setView] = useState({name: 'home'})
     const [formError, setFormError] = useState('')
-    const [expandedGroups, setExpandedGroups] = useState(new Set())
+    const [signIns, setSignIns] = useState({})
+    const dialogRef = useRef(null)
+
+    useEffect(() => {
+        dialogRef.current?.focus()
+    }, [view.name])
+
+    // Escape closes the dialog wherever focus is (a button that disables itself drops focus to the page)
+    useEffect(() => {
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') onClose()
+        }
+        document.addEventListener('keydown', onKeyDown)
+        return () => document.removeEventListener('keydown', onKeyDown)
+    }, [onClose])
 
     const credentialsById = useMemo(
         () => new Map(credentials.map((credential) => [credential.id, credential])),
         [credentials]
     )
-    const modelGroups = useMemo(() => {
-        const groups = new Map(credentials.map((credential) => [credential.id, {
-            credential,
-            models: [],
-        }]))
+
+    // One group per connection, plus models with no connection (fetched from an organization's
+    // model-list service). Organization groups are never editable.
+    const groups = useMemo(() => {
+        const byCredential = new Map(credentials.map((credential) => [credential.id, {credential, models: []}]))
         const unassigned = {credential: null, models: []}
         models.forEach((model) => {
-            const group = groups.get(model.credentialId) || unassigned
+            const group = byCredential.get(model.credentialId) || unassigned
             group.models.push(model)
         })
-        return [...groups.values(), ...(unassigned.models.length ? [unassigned] : [])]
-    }, [credentials, models])
-
-    const getVisibleCredentialLabel = (credential) => credential?.restricted
-        ? credential.label?.trim() || 'Managed credentials'
-        : getCredentialLabel(credential)
-
-    const toggleGroup = (credentialId) => {
-        setExpandedGroups((previous) => {
-            const next = new Set(previous)
-            if (next.has(credentialId)) next.delete(credentialId)
-            else next.add(credentialId)
-            return next
+        return [...byCredential.values(), ...(unassigned.models.length ? [unassigned] : [])].map((group) => {
+            const managed = !editable || !group.credential || !!group.credential.restricted
+            const label = !group.credential ? 'Your organization'
+                : managed ? group.credential.label?.trim() || 'Managed connection'
+                    : getCredentialLabel(group.credential)
+            return {...group, managed, label, key: group.credential?.id || 'unassigned'}
         })
-    }
+    }, [credentials, models, editable])
 
-    const changeProvider = (provider) => {
-        setCredentialProvider(provider)
-        setCredentialForm(createCredentialForm(provider))
-        setEditingCredentialId(null)
-        setFormError('')
+    const orgGroups = groups.filter((group) => group.managed)
+    const ownGroups = groups.filter((group) => !group.managed)
+
+    // '' when saved, else the message to show
+    const save = async (nextModels, nextCredentials) => {
+        try {
+            await onSave(nextModels, nextCredentials)
+            return ''
+        } catch (error) {
+            return error.message || 'Could not save model settings.'
+        }
     }
 
     const persist = async (nextModels, nextCredentials) => {
         setFormError('')
+        const error = await save(nextModels, nextCredentials)
+        if (error) setFormError(error)
+        return !error
+    }
+
+    const isLocked = (credential) => !editable || !credential || credential.restricted
+
+    const removeConnection = async (credential) => {
+        if (isLocked(credential)) return
+        if (!window.confirm(`Remove ${getCredentialLabel(credential)} and its models?`)) return
+        await persist(
+            models.filter((model) => model.credentialId !== credential.id),
+            credentials.filter((item) => item.id !== credential.id)
+        )
+    }
+
+    const removeModel = async (model) => {
+        if (model.external || isLocked(credentialsById.get(model.credentialId))) return
+        await persist(models.filter((item) => item.id !== model.id), credentials)
+    }
+
+    const signIn = async (credential) => {
+        setSignIns((previous) => ({...previous, [credential.id]: {status: 'pending'}}))
         try {
-            await onSave(nextModels, nextCredentials)
-            return true
+            await getAzureAccessToken(credential, credential.chatScopes, [AZURE_CHAT_SCOPE])
+            setSignIns((previous) => ({...previous, [credential.id]: {status: 'ok'}}))
         } catch (error) {
-            setFormError(error.message || 'Could not save model settings.')
-            return false
+            setSignIns((previous) => ({...previous, [credential.id]: {status: 'error', message: error.message || 'Sign-in failed.'}}))
         }
     }
 
-    const validateCredential = (credential) => {
-        if (credential.provider === 'openai' && !credential.apiKey.trim()) {
-            return 'OpenAI credentials require an API key.'
+    const submitWizard = async ({credential, modelNames}) => {
+        let error
+        if (view.mode === 'add') {
+            const saved = {...credential, id: createCredentialId(), label: credential.label.trim()}
+            error = await save(applyModelSelection(models, saved.id, modelNames), [...credentials, saved])
+        } else if (view.mode === 'edit') {
+            if (isLocked(credentialsById.get(credential.id))) return false
+            const saved = {...credential, label: credential.label.trim()}
+            error = await save(models, credentials.map((item) => item.id === saved.id ? saved : item))
+        } else {
+            if (isLocked(credentialsById.get(credential.id))) return false
+            error = await save(applyModelSelection(models, credential.id, modelNames), credentials)
         }
-        if (credential.provider === 'azure') {
-            if (!credential.clientId.trim() || !credential.tenantId.trim() || !credential.resourceName.trim()) {
-                return 'Azure credentials require client ID, tenant ID, and resource name.'
-            }
-            if (!credential.chatScopes.trim() || !credential.apiVersion.trim()) {
-                return 'Azure credentials require chat scopes and an API version.'
-            }
-            if (credential.modelListEnabled && (!credential.modelListUrl.trim() || !credential.modelListScopes.trim())) {
-                return 'Enabled Azure deployment listing requires a URL and scopes.'
-            }
-        }
-        if (credential.provider === 'manual' && !credential.endpoint.trim()) {
-            return 'Manual credentials require an endpoint URL.'
-        }
-        if (credential.provider === 'manual' && credential.modelListEnabled && !credential.modelListUrl.trim()) {
-            return 'Enabled manual model listing requires a URL.'
-        }
-        return ''
+        if (error) throw new Error(error)
+        setView({name: 'home'})
+        return true
     }
 
-    const handleSaveCredential = async () => {
-        const error = validateCredential(credentialForm)
-        if (error) {
-            setFormError(error)
-            return
-        }
-        const credential = {
-            ...credentialForm,
-            id: editingCredentialId || createCredentialId(),
-            label: credentialForm.label.trim(),
-        }
-        const nextCredentials = editingCredentialId
-            ? credentials.map((item) => item.id === editingCredentialId ? credential : item)
-            : [...credentials, credential]
-        if (await persist(models, nextCredentials)) {
-            setCredentialForm(createCredentialForm(credentialProvider))
-            setEditingCredentialId(null)
-            setShowCredentialForm(false)
-        }
-    }
+    const renderCard = (group) => (
+        <ConnectionCard
+            key={group.key}
+            credential={group.credential}
+            label={group.label}
+            models={group.models}
+            selectedModelId={selectedModelId}
+            managed={group.managed}
+            editable={!group.managed}
+            signIn={group.credential ? signIns[group.credential.id] : undefined}
+            onSignIn={signIn}
+            onEdit={(credential) => setView({name: 'wizard', mode: 'edit', credentialId: credential.id})}
+            onRemove={removeConnection}
+            onRemoveModel={removeModel}
+            onEditModels={(credential) => setView({name: 'wizard', mode: 'models', credentialId: credential.id})}
+        />
+    )
 
-    const handleEditCredential = (credential) => {
-        if (credential.restricted) return
-        setCredentialProvider(credential.provider)
-        setCredentialForm({...createCredentialForm(credential.provider), ...credential})
-        setEditingCredentialId(credential.id)
-        setShowCredentialForm(true)
-        setFormError('')
-    }
+    const frame = (props) => <DialogFrame onClose={onClose} {...props}/>
 
-    const handleDeleteCredential = async (credentialId) => {
-        if (credentialsById.get(credentialId)?.restricted) return
-        if (!window.confirm('Delete these credentials and all attached models?')) return
-        const nextCredentials = credentials.filter((credential) => credential.id !== credentialId)
-        const nextModels = models.filter((model) => model.credentialId !== credentialId)
-        if (await persist(nextModels, nextCredentials)) {
-            setDraftModelsByCredential((previous) => {
-                const next = {...previous}
-                delete next[credentialId]
-                return next
-            })
-            setListedModelsByCredential((previous) => {
-                const next = {...previous}
-                delete next[credentialId]
-                return next
-            })
-            setListErrorByCredential((previous) => {
-                const next = {...previous}
-                delete next[credentialId]
-                return next
-            })
-        }
-    }
-
-    const handleRemoveModel = async (modelId) => {
-        const model = models.find((item) => item.id === modelId)
-        if (credentialsById.get(model?.credentialId)?.restricted) return
-        await persist(models.filter((item) => item.id !== modelId), credentials)
-    }
-
-    const handleListModels = async (credential) => {
-        if (!credential) return
-        setListErrorByCredential((previous) => ({...previous, [credential.id]: ''}))
-        setListingCredentialId(credential.id)
-        try {
-            const listed = await listCredentialModels(credential)
-            setListedModelsByCredential((previous) => ({...previous, [credential.id]: listed}))
-        } catch (error) {
-            setListedModelsByCredential((previous) => ({...previous, [credential.id]: []}))
-            setListErrorByCredential((previous) => ({
-                ...previous,
-                [credential.id]: error.message || 'Could not list models.',
-            }))
-        } finally {
-            setListingCredentialId(null)
-        }
-    }
-
-    const appendListedModels = (credentialId, event) => {
-        const selectedNames = Array.from(event.target.selectedOptions, (option) => option.value)
-        setDraftModelsByCredential((previous) => {
-            const current = previous[credentialId] || ''
-            return {
-                ...previous,
-                [credentialId]: [...new Set([...parseModelNames(current), ...selectedNames])].join(', '),
-            }
+    let content
+    if (view.name === 'wizard') {
+        const credential = view.credentialId ? credentialsById.get(view.credentialId) : null
+        content = (
+            <ConnectionWizard
+                key={`${view.mode}-${view.credentialId || view.provider || ''}`}
+                mode={view.mode}
+                credential={credential}
+                initialProvider={view.provider}
+                existingModelNames={credential ? models.filter((model) => model.credentialId === credential.id).map((model) => model.name) : []}
+                onSubmit={submitWizard}
+                onCancel={() => setView({name: 'home'})}
+                frame={frame}
+            />
+        )
+    } else {
+        content = frame({
+            title: 'AI models',
+            subtitle: editable ? 'Pick the model the AI Assistant uses, or connect your own provider.' : 'Pick the model the AI Assistant uses.',
+            error: formError,
+            body: (
+                <>
+                    {!editable && (
+                        <div className="bsky-ms-banner">
+                            <LockIcon/>
+                            <div>
+                                <span className="bsky-ms-strong">Your organization manages AI models</span>
+                                <span>You can choose between the models below. Adding your own providers is turned off. To request another model, contact your IT team.</span>
+                            </div>
+                        </div>
+                    )}
+                    {(groups.length > 0 || !editable) && (
+                        <ModelInUse groups={groups} selectedModelId={selectedModelId} onSelectModel={onSelectModel} editable={editable}/>
+                    )}
+                    {editable && orgGroups.length > 0 && (
+                        <div className="bsky-ms-section">
+                            <h3 className="bsky-ms-section-title"><LockIcon/>From your organization</h3>
+                            {orgGroups.map(renderCard)}
+                        </div>
+                    )}
+                    {!editable && orgGroups.length > 0 && (
+                        <div className="bsky-ms-section">{orgGroups.map(renderCard)}</div>
+                    )}
+                    {editable && groups.length === 0 && (
+                        <ProviderChoices onPick={(provider) => setView({name: 'wizard', mode: 'add', provider})}/>
+                    )}
+                    {editable && groups.length > 0 && (
+                        <div className="bsky-ms-section">
+                            {orgGroups.length > 0 && <h3 className="bsky-ms-section-title">Your connections</h3>}
+                            {ownGroups.map(renderCard)}
+                            <button type="button" className="bsky-ms-btn bsky-ms-add-connection" onClick={() => setView({name: 'wizard', mode: 'add'})}>
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                                Add connection
+                            </button>
+                        </div>
+                    )}
+                </>
+            ),
+            footer: (
+                <>
+                    <span className="bsky-ms-foot-note">
+                        {editable && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>}
+                        {editable ? 'Changes save automatically.' : ''}
+                    </span>
+                    <button type="button" className="bsky-ms-btn bsky-ms-btn-primary" onClick={onClose}>Done</button>
+                </>
+            ),
         })
     }
 
-    const handleAddModels = async (credentialId) => {
-        const names = parseModelNames(draftModelsByCredential[credentialId] || '')
-        if (!credentialId || !names.length) {
-            setFormError('Enter at least one model name.')
-            return
-        }
-        const selectedCredential = credentialsById.get(credentialId)
-        if (selectedCredential?.restricted) {
-            setFormError('Restricted credentials cannot be used to add models.')
-            return
-        }
-        const existingNames = new Set(
-            models
-                .filter((item) => item.credentialId === credentialId)
-                .map((item) => item.name)
-        )
-        const modelsToAdd = names
-            .filter((name) => !existingNames.has(name))
-            .map((name) => ({
-                id: createModelId(),
-                name,
-                credentialId,
-                external: false,
-            }))
-        if (!modelsToAdd.length) {
-            setFormError('Those models are already configured for the selected credentials.')
-            return
-        }
-        if (await persist([...models, ...modelsToAdd], credentials)) {
-            setDraftModelsByCredential((previous) => ({...previous, [credentialId]: ''}))
-            setListedModelsByCredential((previous) => ({...previous, [credentialId]: []}))
-            setFormError('')
-        }
-    }
-
     return (
-        <>
-            <div className="modal-backdrop fade show" style={{zIndex: 1040}}></div>
-            <div className="modal d-block" tabIndex="-1" style={{zIndex: 1050}}>
-                <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
-                    <div className="modal-content">
-                        <div className="modal-header">
-                            <h5 className="modal-title">AI Model Settings</h5>
-                            <button type="button" className="btn-close" onClick={onClose} aria-label="Close"></button>
-                        </div>
-                        <div className="modal-body">
-                            {formError && <div className="alert alert-danger py-2 small">{formError}</div>}
-                            <section className="mb-4">
-                                <div className="d-flex justify-content-between align-items-center mb-3">
-                                    <h6 className="mb-0">Credentials and Models</h6>
-                                    {addModelFormVisible && (
-                                        <button
-                                            type="button"
-                                            className="btn btn-primary btn-sm"
-                                            onClick={() => {
-                                                setCredentialProvider('openai')
-                                                setCredentialForm(createCredentialForm('openai'))
-                                                setEditingCredentialId(null)
-                                                setShowCredentialForm((previous) => !previous)
-                                                setFormError('')
-                                            }}
-                                        >
-                                            <i className={`fas fa-${showCredentialForm ? 'times' : 'plus'} me-2`}></i>
-                                            {showCredentialForm ? 'Cancel' : 'New Credentials'}
-                                        </button>
-                                    )}
-                                </div>
-                                {modelGroups.length === 0 ? (
-                                    <p className="text-muted small">No credentials or models configured yet.</p>
-                                ) : (
-                                    <div className="d-flex flex-column gap-3">
-                                        {modelGroups.map(({credential, models: groupedModels}) => (
-                                            <CredentialGroupCard
-                                                key={credential?.id || 'unassigned'}
-                                                addModelFormVisible={addModelFormVisible}
-                                                credential={credential}
-                                                groupedModels={groupedModels}
-                                                isExpanded={expandedGroups.has(credential?.id || 'unassigned')}
-                                                isListing={listingCredentialId === credential?.id}
-                                                listError={listErrorByCredential[credential?.id] || ''}
-                                                draftModelNames={draftModelsByCredential[credential?.id] || ''}
-                                                listedModels={listedModelsByCredential[credential?.id] || []}
-                                                credentialsById={credentialsById}
-                                                getVisibleCredentialLabel={getVisibleCredentialLabel}
-                                                onToggle={toggleGroup}
-                                                onEditCredential={handleEditCredential}
-                                                onRefreshModels={handleListModels}
-                                                onDeleteCredential={handleDeleteCredential}
-                                                onRemoveModel={handleRemoveModel}
-                                                onDraftModelsChange={(credentialId, value) => setDraftModelsByCredential((previous) => ({
-                                                    ...previous,
-                                                    [credentialId]: value,
-                                                }))}
-                                                onAddModels={handleAddModels}
-                                                onAppendListedModels={appendListedModels}
-                                            />
-                                        ))}
-                                    </div>
-                                )}
-                            </section>
-
-                            {addModelFormVisible && showCredentialForm && (
-                                <CredentialFormSection
-                                    credentialProvider={credentialProvider}
-                                    credentialForm={credentialForm}
-                                    editingCredentialId={editingCredentialId}
-                                    onChangeProvider={changeProvider}
-                                    onFormChange={setCredentialForm}
-                                    onSaveCredential={handleSaveCredential}
-                                />
-                            )}
-                        </div>
-                    </div>
-                </div>
+        <div className="bsky-ms-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+            <div
+                ref={dialogRef}
+                className="bsky-ms"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="bsky-ms-title"
+                tabIndex={-1}
+            >
+                {content}
             </div>
-        </>
+        </div>
     )
 }
 
