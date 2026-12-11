@@ -1,4 +1,5 @@
 import {useState} from 'react'
+import BskyDialog, {Icons} from './BskyDialog'
 
 /**
  * Tier 1 "Conversation Guidance" picker. Applies to the whole conversation:
@@ -35,123 +36,89 @@ function GuidancePicker({prompts, allowCustom, selectedIds, onToggle, onAddCusto
     }
 
     return (
-        <>
-            <div className="modal-backdrop fade show" style={{zIndex: 1040}} onClick={onClose}></div>
-            <div
-                className="modal d-block"
-                tabIndex="-1"
-                style={{zIndex: 1050}}
-                onMouseDown={(e) => {
-                    if (e.target === e.currentTarget) onClose?.()
-                }}
-            >
-                <div
-                    className="modal-dialog modal-dialog-centered modal-dialog-scrollable"
-                    onMouseDown={(e) => e.stopPropagation()}
-                >
-                    <div className="modal-content">
-                        <div className="modal-header">
-                            <h5 className="modal-title">
-                                <i className="fas fa-shield-alt me-2"></i>
-                                Conversation Guidance
-                            </h5>
-                            <button type="button" className="btn-close" onClick={onClose} aria-label="Close"></button>
-                        </div>
-
-                        <div className="modal-body">
-                            <p className="small mb-3" style={{color: 'var(--light)', opacity: 0.75}}>
-                                Selections apply to every message in this conversation.
-                                {!allowCustom && ' Managed by your organization -- ask your admin to add or update playbooks.'}
-                            </p>
-
-                            {prompts.length === 0 && (
-                                <p className="small fst-italic" style={{color: 'var(--light)', opacity: 0.75}}>No guidance playbooks are configured yet.</p>
-                            )}
-
-                            <div className="list-group mb-2">
-                                {prompts.map((prompt) => (
-                                    <label key={prompt.id} className="list-group-item d-flex align-items-start gap-2">
-                                        <input
-                                            type="checkbox"
-                                            className="form-check-input mt-1 flex-shrink-0"
-                                            checked={selectedIds.has(prompt.id)}
-                                            onChange={() => onToggle(prompt.id)}
-                                        />
-                                        <span className="flex-grow-1 min-width-0">
-                                            <span className="d-flex align-items-center gap-2">
-                                                <strong style={{color: 'var(--light)'}}>{prompt.label}</strong>
-                                                {prompt.managed && (
-                                                    <i className="fas fa-lock fa-xs" style={{color: 'var(--light)', opacity: 0.75}} title="Managed by your organization"></i>
-                                                )}
-                                            </span>
-                                            {prompt.description && (
-                                                <span className="d-block small" style={{color: 'var(--light)', opacity: 0.75}}>{prompt.description}</span>
-                                            )}
-                                        </span>
-                                    </label>
-                                ))}
-                            </div>
-
-                            {allowCustom && (
-                                <div className="border-top pt-2 mt-2">
-                                    {!showAddForm ? (
-                                        <button
-                                            type="button"
-                                            className="btn btn-sm btn-link p-0"
-                                            onClick={() => setShowAddForm(true)}
-                                        >
-                                            <i className="fas fa-plus me-1"></i>
-                                            Add your own playbook
-                                        </button>
-                                    ) : (
-                                        <form onSubmit={handleAdd} className="mt-2">
-                                            {addError && <div className="alert alert-danger py-1 px-2 small">{addError}</div>}
-                                            <div className="mb-2">
-                                                <input
-                                                    type="text"
-                                                    className="form-control form-control-sm"
-                                                    placeholder="Name"
-                                                    value={newLabel}
-                                                    onChange={(e) => setNewLabel(e.target.value)}
-                                                />
-                                            </div>
-                                            <div className="mb-2">
-                                                <textarea
-                                                    className="form-control form-control-sm"
-                                                    placeholder="Guidance text sent to the model"
-                                                    rows="3"
-                                                    value={newPromptText}
-                                                    onChange={(e) => setNewPromptText(e.target.value)}
-                                                />
-                                            </div>
-                                            <div className="d-flex gap-2">
-                                                <button type="submit" className="btn btn-sm btn-primary">Add</button>
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-sm btn-link"
-                                                    onClick={() => {
-                                                        setShowAddForm(false)
-                                                        setAddError(null)
-                                                    }}
-                                                >
-                                                    Cancel
-                                                </button>
-                                            </div>
-                                        </form>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="modal-footer d-flex justify-content-between align-items-center">
-                            <small className="text-muted">{selectedIds.size} of {prompts.length} selected</small>
-                            <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>Done</button>
-                        </div>
+        <BskyDialog
+            title="Conversation guidance"
+            icon={<Icons.shield/>}
+            subtitle="Selections apply to every message in this conversation."
+            width={600}
+            onClose={onClose}
+            footer={(
+                <>
+                    <span className="bsky-ms-foot-note" aria-live="polite">{selectedIds.size} of {prompts.length} selected</span>
+                    <button type="button" className="bsky-ms-btn bsky-ms-btn-primary" onClick={onClose}>Done</button>
+                </>
+            )}
+        >
+            {!allowCustom && (
+                <div className="bsky-ms-banner">
+                    <Icons.lock/>
+                    <div>
+                        <span className="bsky-ms-strong">Managed by your organization</span>
+                        <span className="bsky-ms-muted">Ask your admin to add or update playbooks.</span>
                     </div>
                 </div>
-            </div>
-        </>
+            )}
+
+            {prompts.length === 0 ? (
+                <div className="bsky-ms-card bsky-ms-empty-row bsky-ms-muted">No guidance playbooks are configured yet.</div>
+            ) : (
+                <ul className="bsky-ms-checklist bsky-ms-checklist-rich">
+                    {prompts.map((prompt) => {
+                        const checked = selectedIds.has(prompt.id)
+                        return (
+                            <li key={prompt.id}>
+                                <label className={checked ? 'bsky-ms-checked' : ''}>
+                                    <input type="checkbox" checked={checked} onChange={() => onToggle(prompt.id)}/>
+                                    <span className="bsky-ms-option-text">
+                                        <span className="bsky-ms-checklist-title">
+                                            <span className="bsky-ms-strong">{prompt.label}</span>
+                                            {prompt.managed && (
+                                                <span className="bsky-ms-muted" title="Managed by your organization">
+                                                    <Icons.lock/>
+                                                    <span className="bsky-ms-visually-hidden">Managed by your organization</span>
+                                                </span>
+                                            )}
+                                        </span>
+                                        {prompt.description && <span>{prompt.description}</span>}
+                                    </span>
+                                </label>
+                            </li>
+                        )
+                    })}
+                </ul>
+            )}
+
+            {allowCustom && (!showAddForm ? (
+                <div>
+                    <button type="button" className="bsky-ms-btn bsky-ms-btn-text" onClick={() => setShowAddForm(true)}>
+                        <Icons.plus/>
+                        Add your own playbook
+                    </button>
+                </div>
+            ) : (
+                <form onSubmit={handleAdd} className="bsky-ms-card bsky-ms-panel bsky-ms-stack">
+                    <h3 className="bsky-ms-h3">New playbook</h3>
+                    {addError && <div className="bsky-ms-alert bsky-ms-alert-error" role="alert">{addError}</div>}
+                    <div className="bsky-ms-field">
+                        <label htmlFor="bsky-gp-name">Name</label>
+                        <input id="bsky-gp-name" type="text" className="bsky-ms-input" autoFocus
+                               value={newLabel} onChange={(e) => setNewLabel(e.target.value)}/>
+                    </div>
+                    <div className="bsky-ms-field">
+                        <label htmlFor="bsky-gp-text">Guidance text</label>
+                        <textarea id="bsky-gp-text" className="bsky-ms-input bsky-ms-textarea" rows="4"
+                                  value={newPromptText} onChange={(e) => setNewPromptText(e.target.value)}/>
+                        <span className="bsky-ms-help">Sent to the model with every message in this conversation.</span>
+                    </div>
+                    <div className="bsky-ms-actions">
+                        <button type="button" className="bsky-ms-btn" onClick={() => { setShowAddForm(false); setAddError(null) }}>Cancel</button>
+                        <button type="submit" className="bsky-ms-btn bsky-ms-btn-primary" disabled={!newLabel.trim() || !newPromptText.trim()}>Add playbook</button>
+                    </div>
+                </form>
+            ))}
+        </BskyDialog>
     )
 }
+
 
 export default GuidancePicker

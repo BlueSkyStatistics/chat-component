@@ -16,16 +16,18 @@ const LockIcon = () => (
 function DialogFrame({title, subtitle, header, error, body, footer, onClose}) {
     return (
         <>
-            <div className="bsky-ms-head">
-                <div className="bsky-ms-head-text">
-                    <h2 id="bsky-ms-title" className="bsky-ms-title">{title}</h2>
-                    {subtitle && <p className="bsky-ms-muted">{subtitle}</p>}
+            <div className="bsky-ms-band">
+                <div className="bsky-ms-head">
+                    <div className="bsky-ms-head-text">
+                        <h2 id="bsky-ms-title" className="bsky-ms-title">{title}</h2>
+                        {subtitle && <p className="bsky-ms-subtitle">{subtitle}</p>}
+                    </div>
+                    <button type="button" className="bsky-ms-icon-btn bsky-ms-close" onClick={onClose} aria-label="Close">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                    </button>
                 </div>
-                <button type="button" className="bsky-ms-icon-btn" onClick={onClose} aria-label="Close">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-                </button>
+                {header}
             </div>
-            {header}
             <div className="bsky-ms-body">
                 {error && <div className="bsky-ms-alert bsky-ms-alert-error" role="alert">{error}</div>}
                 {body}
@@ -282,7 +284,10 @@ function Settings({models, credentials, onSave, onClose, addModelFormVisible, se
             ),
             footer: (
                 <>
-                    <span className="bsky-ms-muted">{editable ? 'Changes save automatically.' : ''}</span>
+                    <span className="bsky-ms-foot-note">
+                        {editable && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>}
+                        {editable ? 'Changes save automatically.' : ''}
+                    </span>
                     <button type="button" className="bsky-ms-btn bsky-ms-btn-primary" onClick={onClose}>Done</button>
                 </>
             ),

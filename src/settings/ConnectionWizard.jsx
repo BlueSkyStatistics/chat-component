@@ -20,7 +20,7 @@ function Stepper({step}) {
                 const state = number < step ? 'done' : number === step ? 'current' : 'todo'
                 return (
                     <li key={name} className={`bsky-ms-step bsky-ms-step-${state}`} aria-current={state === 'current' ? 'step' : undefined}>
-                        <span className="bsky-ms-step-dot" aria-hidden="true">{state === 'done' ? '✓' : number}</span>
+                        <span className="bsky-ms-step-num" aria-hidden="true">{state === 'done' ? '✓' : `${number} ·`}</span>
                         {name}
                     </li>
                 )
