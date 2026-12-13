@@ -5,7 +5,9 @@
 // for the text. The idle timeout below is what stops a request that has gone
 // quiet, since fetch itself never times out.
 
-export const DEFAULT_REQUEST_TIMEOUT_MS = 120000
+import {DEFAULT_CHAT_LIMITS} from '../../chatOptions'
+
+export const DEFAULT_REQUEST_TIMEOUT_MS = DEFAULT_CHAT_LIMITS.requestTimeoutMs
 
 export class RequestTimeoutError extends Error {
     constructor(timeoutMs) {

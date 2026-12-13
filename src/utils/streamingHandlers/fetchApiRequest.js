@@ -1,9 +1,11 @@
-import {executeRegisteredToolCall, getRegisteredModelTools} from './tooling'
+import {getRegisteredModelTools} from './tooling'
 import {createToolTurnGuard} from './toolTurnGuard'
+import {executeToolRound} from './toolRound'
 import {httpErrorFromResponse, streamEventErrorMessage} from './requestErrors'
+import {applyToolRound, buildToolImageMessage} from '../../messagePipeline'
+import {maxToolRoundsFor, resolveChatLimits, toolGuardLimitsFrom} from '../../chatOptions'
 
 const asToolCallId = (toolCall, index) => toolCall?.id || `tool-call-${index}`
-const MAX_TOOL_ROUNDS = 10
 
 const apiCallStreaming = async (
     messages,
@@ -19,11 +21,14 @@ const apiCallStreaming = async (
         }
     }
 
+    // callbacks.limits is resolved by Chat.jsx from the chat options.
+    const limits = callbacks.limits || resolveChatLimits()
+    const maxToolRounds = maxToolRoundsFor(limits, 'chatCompletions')
     let requestMessages = Array.isArray(messages) ? [...messages] : []
     let finalAssistantResponse = ''
-    const toolGuard = createToolTurnGuard()
+    const toolGuard = createToolTurnGuard(toolGuardLimitsFrom(limits))
 
-    for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+    for (let round = 0; round < maxToolRounds; round += 1) {
         const toolCallState = new Map()
         let shouldExecuteTools = false
         let currentRoundResponse = ''
@@ -132,60 +137,19 @@ const apiCallStreaming = async (
         }
 
         const toolCalls = [...toolCallState.values()]
-        const assistantToolCallMessage = {
-            role: 'assistant',
-            content: currentRoundResponse || '',
-            tool_calls: toolCalls.map((toolCall) => ({
-                id: toolCall.callId,
-                type: 'function',
-                function: {
-                    name: toolCall.name,
-                    arguments: toolCall.arguments || '{}',
-                },
-            })),
-        }
-
-        const toolResultMessages = []
-        const imageEntries = []
-        for (const toolCall of toolCalls) {
-            emitToolEvent({...toolCall, status: 'running'})
-            const execution = toolGuard.check(toolCall) || await executeRegisteredToolCall(toolCall, {
-                onStatusChange: (statusEvent) => {
-                    emitToolEvent({
-                        ...toolCall,
-                        ...statusEvent,
-                    })
-                },
-                conversationId: callbacks.conversationId,
-                onAttachments: callbacks.onAttachments,
-            })
-            const shaped = toolGuard.shape(toolCall, execution)
-            emitToolEvent({
-                ...toolCall,
-                result: shaped.text,
-                error: shaped.error,
-                status: shaped.failed ? 'failed' : 'succeeded',
-            })
-            toolResultMessages.push({
-                role: 'tool',
-                tool_call_id: toolCall.callId,
-                content: shaped.text,
-            })
-            imageEntries.push({toolCall, images: shaped.images})
-        }
-        // Tool messages must directly follow the assistant tool_calls message,
-        // so images travel in a user message appended after all of them.
-        const imageMessage = toolGuard.makeImageMessage(imageEntries)
-
-        requestMessages = toolGuard.compactToolHistory([
-            ...requestMessages,
-            assistantToolCallMessage,
-            ...toolResultMessages,
-            ...(imageMessage ? [imageMessage] : []),
-        ])
+        const results = await executeToolRound(toolCalls, {toolGuard, emitToolEvent, callbacks})
+        requestMessages = applyToolRound(requestMessages, {
+            toolCalls,
+            content: currentRoundResponse,
+            results,
+            imageMessage: buildToolImageMessage(results),
+        }, {
+            keepRecentRounds: toolGuard.config.keepRecentRounds,
+            onCompacted: toolGuard.markCompacted,
+        })
     }
 
-    throw new Error(`Exceeded maximum tool-calling rounds (${MAX_TOOL_ROUNDS}).`)
+    throw new Error(`Exceeded maximum tool-calling rounds (${maxToolRounds}).`)
 }
 
 export {apiCallStreaming}

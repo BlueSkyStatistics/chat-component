@@ -1,47 +1,14 @@
 import {getAzureAccessToken} from '../providers/azureAuth'
 import {apiCallStreaming} from './fetchApiRequest'
-import {executeRegisteredToolCall, getRegisteredModelToolsForResponsesAPI} from './tooling'
+import {getRegisteredModelToolsForResponsesAPI} from './tooling'
 import {createToolTurnGuard} from './toolTurnGuard'
+import {executeToolRound} from './toolRound'
 import {httpErrorFromResponse} from './requestErrors'
-
-const normalizeRole = (role) => {
-    if (['system', 'user', 'assistant', 'developer'].includes(role)) return role
-    return 'user'
-}
-
-const normalizeContentPart = (part) => {
-    if (!part) return null
-    if (part.type === 'text') {
-        return {type: 'input_text', text: part.text || ''}
-    }
-    if (part.type === 'image_url') {
-        return {
-            type: 'input_image',
-            image_url: typeof part.image_url === 'string'
-                ? part.image_url
-                : part.image_url?.url || '',
-        }
-    }
-    return null
-}
-
-const toResponsesInput = (messages) => {
-    return (Array.isArray(messages) ? messages : []).map((message) => {
-        const role = normalizeRole(message?.role)
-        if (typeof message?.content === 'string') {
-            return {role, content: message.content}
-        }
-        if (Array.isArray(message?.content)) {
-            const parts = message.content.map(normalizeContentPart).filter(Boolean)
-            return {role, content: parts.length > 0 ? parts : [{type: 'input_text', text: ''}]}
-        }
-        return {role, content: String(message?.content || '')}
-    })
-}
+import {buildToolImageMessage, toResponsesInput, toResponsesToolInput} from '../../messagePipeline'
+import {maxToolRoundsFor, resolveChatLimits, toolGuardLimitsFrom} from '../../chatOptions'
 
 const toolKeyFromEvent = (event) => event?.item_id || `tool-${event?.output_index ?? -1}`
 const toolKeyFromItem = (item, outputIndex) => item?.id || item?.call_id || `tool-${outputIndex ?? -1}`
-const MAX_TOOL_ROUNDS = 20
 
 // Streams a Responses API request using the renderer's native fetch + SSE
 // parsing. Avoids bundling the OpenAI SDK, whose environment/streaming
@@ -61,10 +28,13 @@ const streamResponses = async ({
         }
     }
 
+    // callbacks.limits is resolved by Chat.jsx from the chat options.
+    const limits = callbacks.limits || resolveChatLimits()
+    const maxToolRounds = maxToolRoundsFor(limits, 'responses')
     let finalResponseText = ''
     let pendingInput = toResponsesInput(messages)
     let previousResponseId = null
-    const toolGuard = createToolTurnGuard()
+    const toolGuard = createToolTurnGuard(toolGuardLimitsFrom(limits))
 
     const handleEvent = (dataJson, state) => {
         let event
@@ -190,7 +160,7 @@ const streamResponses = async ({
         }
     }
 
-    for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+    for (let round = 0; round < maxToolRounds; round += 1) {
         // Responses API tools must be flat ({ type, name, description, parameters }),
         // not the Chat Completions nested shape -- see getRegisteredModelToolsForResponsesAPI.
         const tools = getRegisteredModelToolsForResponsesAPI()
@@ -248,45 +218,18 @@ const streamResponses = async ({
             return
         }
 
-        const toolOutputs = []
-        const imageEntries = []
-        for (const toolCall of state.toolCalls.values()) {
-            if (toolCall.status !== 'requested') continue
-            emitToolEvent({...toolCall, status: 'running'})
-            const execution = toolGuard.check(toolCall) || await executeRegisteredToolCall(toolCall, {
-                onStatusChange: (statusEvent) => {
-                    emitToolEvent({
-                        ...toolCall,
-                        ...statusEvent,
-                    })
-                },
-                conversationId: callbacks.conversationId,
-                onAttachments: callbacks.onAttachments,
-            })
-            const shaped = toolGuard.shape(toolCall, execution)
-            emitToolEvent({
-                ...toolCall,
-                result: shaped.text,
-                error: shaped.error,
-                status: shaped.failed ? 'failed' : 'succeeded',
-            })
-            toolOutputs.push({
-                type: 'function_call_output',
-                call_id: toolCall.callId,
-                output: shaped.text,
-            })
-            imageEntries.push({toolCall, images: shaped.images})
-        }
-        const imageMessage = toolGuard.makeImageMessage(imageEntries, {responsesApi: true})
-        if (imageMessage && toolOutputs.length > 0) toolOutputs.push(imageMessage)
-
-        if (toolOutputs.length === 0) {
+        const requested = [...state.toolCalls.values()].filter((toolCall) => toolCall.status === 'requested')
+        const results = await executeToolRound(requested, {toolGuard, emitToolEvent, callbacks})
+        if (results.length === 0) {
             return
         }
-        pendingInput = toolOutputs
+        pendingInput = toResponsesToolInput({
+            results,
+            imageMessage: buildToolImageMessage(results, {responsesApi: true}),
+        })
     }
 
-    throw new Error(`Exceeded maximum tool-calling rounds (${MAX_TOOL_ROUNDS}).`)
+    throw new Error(`Exceeded maximum tool-calling rounds (${maxToolRounds}).`)
 }
 
 const streamManualResponse = async (messages, onUpdateStreamingMessage, selectedModel, abortSignal, callbacks = {}) => {

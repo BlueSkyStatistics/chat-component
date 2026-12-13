@@ -1,9 +1,10 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {apiCallStreaming} from './fetchApiRequest'
 import {HttpError} from './requestErrors'
+import {resolveChatLimits} from '../../chatOptions'
 
 vi.mock('./tooling', () => ({
-    executeRegisteredToolCall: vi.fn(),
+    executeRegisteredToolCall: vi.fn(async () => ({ok: true, value: 'x'.repeat(400)})),
     getRegisteredModelTools: vi.fn(() => []),
 }))
 
@@ -42,5 +43,35 @@ describe('apiCallStreaming', () => {
         expect(error).toBeInstanceOf(HttpError)
         expect(error.status).toBe(429)
         expect(error.detail).toBe('quota')
+    })
+
+    const toolCallResponse = (id) => new Response(streamOf([
+        'data: ' + JSON.stringify({choices: [{delta: {tool_calls: [{index: 0, id, function: {name: 'lookup', arguments: `{"n":"${id}"}`}}]}}]}) + '\n',
+        'data: ' + JSON.stringify({choices: [{delta: {}, finish_reason: 'tool_calls'}]}) + '\n',
+    ]))
+
+    it('stops after options.maxToolRounds rounds', async () => {
+        let n = 0
+        const fetchMock = vi.fn(async () => toolCallResponse(`c${n++}`))
+        vi.stubGlobal('fetch', fetchMock)
+        const limits = resolveChatLimits({maxToolRounds: 3})
+        await expect(apiCallStreaming([], vi.fn(), model, undefined, {}, {limits}))
+            .rejects.toThrow('Exceeded maximum tool-calling rounds (3).')
+        expect(fetchMock).toHaveBeenCalledTimes(3)
+    })
+
+    it('sends tool rounds through the message pipeline, compacting old rounds', async () => {
+        let n = 0
+        const bodies = []
+        vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+            bodies.push(JSON.parse(init.body))
+            return toolCallResponse(`c${n++}`)
+        }))
+        const limits = resolveChatLimits({maxToolRounds: 3, keepRecentToolRounds: 1})
+        await apiCallStreaming([{role: 'user', content: 'hi'}], vi.fn(), model, undefined, {}, {limits}).catch(() => {})
+        const last = bodies[2].messages
+        expect(last.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool'])
+        expect(last[2].content).toMatch(/omitted to save context/)
+        expect(last[4].content).not.toMatch(/omitted/)
     })
 })

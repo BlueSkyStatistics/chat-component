@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {createToolTurnGuard} from './toolTurnGuard'
 import {paginateAttachmentResult} from '../attachmentPaging'
+import {compactToolHistory} from '../../messagePipeline'
 
 const call = (callId, args = {attachmentId: 'a'}) => ({name: 'fetchAttachmentById', callId, arguments: JSON.stringify(args)})
 
@@ -31,7 +32,7 @@ describe('toolTurnGuard', () => {
             {role: 'assistant', tool_calls: [{id: '2'}]},
             {role: 'tool', tool_call_id: '2', content: 'z'.repeat(1000)},
         ]
-        const out = guard.compactToolHistory(messages)
+        const out = compactToolHistory(messages, {keepRecentRounds: 1, onCompacted: guard.markCompacted})
         expect(out[1].content).toMatch(/omitted/)
         expect(out[3].content).toBe(messages[3].content)
         expect(guard.check(call('3'))).toBeNull()
@@ -54,5 +55,11 @@ describe('paginateAttachmentResult', () => {
         expect(last.hasMore).toBe(false)
         const chart = {ok: true, attachment: {type: 'chart', data: 'data:image/png;base64,AAAA'}}
         expect(paginateAttachmentResult(chart, {})).toBe(chart)
+    })
+
+    it('uses the page size it is given', () => {
+        const result = {ok: true, attachment: {type: 'code', data: 'a'.repeat(30000)}}
+        const page = paginateAttachmentResult(result, {limit: 50000}, {pageChars: 5000})
+        expect(page.attachment.data).toHaveLength(5000)
     })
 })

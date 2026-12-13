@@ -11,7 +11,7 @@ vi.mock('./components/Message', () => ({
 }))
 vi.mock('./components/PendingAttachments', () => ({default: () => null}))
 vi.mock('./attachmentFormatters', () => ({
-    formatMessage: (message) => message,
+    formatAttachment: (attachment) => attachment.data,
     getSystemMessage: () => '',
 }))
 vi.mock('./utils/modelConfig', () => ({
@@ -284,6 +284,16 @@ describe('Chat request errors', () => {
     const errorTexts = (container) => [...container.querySelectorAll('[data-testid^="message-"]')]
         .map((el) => el.textContent)
         .filter((text) => text.includes('**'))
+
+    it('hands the resolved limits from options to the streaming handler', async () => {
+        const handler = vi.fn(async (_messages, onUpdate) => onUpdate('done'))
+        await send(handler, {maxToolRounds: 3, toolTurnBudgetChars: 'bad'})
+        await waitFor(() => expect(handler).toHaveBeenCalled())
+        const {limits} = handler.mock.calls[0][4]
+        expect(limits.maxToolRounds).toBe(3)
+        expect(limits.toolTurnBudgetChars).toBe(60000)
+        expect(limits.requestTimeoutMs).toBe(120000)
+    })
 
     it('replaces the pending reply with a timeout error when the request goes quiet', async () => {
         // Never settles and ignores the abort signal, like a hung connection.
