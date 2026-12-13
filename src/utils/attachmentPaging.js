@@ -1,4 +1,7 @@
-export const ATTACHMENT_PAGE_CHARS = 12000
+import {DEFAULT_CHAT_LIMITS} from '../chatOptions'
+
+// Default page size; the chat passes options.attachmentPageChars as pageChars.
+export const ATTACHMENT_PAGE_CHARS = DEFAULT_CHAT_LIMITS.attachmentPageChars
 
 const toInt = (value, fallback) => {
     const number = Number.parseInt(value, 10)
@@ -9,7 +12,7 @@ const toInt = (value, fallback) => {
 // result cannot flood the context. Image (chart) data is left untouched: it
 // cannot be truncated and is delivered to the model as an image by the
 // tool-turn guard instead of as text.
-export const paginateAttachmentResult = (result, {offset, limit} = {}) => {
+export const paginateAttachmentResult = (result, {offset, limit} = {}, {pageChars = ATTACHMENT_PAGE_CHARS} = {}) => {
     if (!result?.ok || !result.attachment) return result
     const {attachment} = result
     if (attachment.type === 'chart' || (typeof attachment.data === 'string' && /^data:image\//i.test(attachment.data))) {
@@ -18,7 +21,7 @@ export const paginateAttachmentResult = (result, {offset, limit} = {}) => {
     const full = typeof attachment.data === 'string' ? attachment.data : JSON.stringify(attachment.data ?? '')
     const totalChars = full.length
     const start = Math.min(toInt(offset, 0), totalChars)
-    const pageSize = Math.max(1, Math.min(toInt(limit, ATTACHMENT_PAGE_CHARS) || ATTACHMENT_PAGE_CHARS, ATTACHMENT_PAGE_CHARS))
+    const pageSize = Math.max(1, Math.min(toInt(limit, pageChars) || pageChars, pageChars))
     const end = Math.min(start + pageSize, totalChars)
     if (start === 0 && end === totalChars && typeof attachment.data === 'string') return result
     const {output, initialMessage, ...rest} = attachment

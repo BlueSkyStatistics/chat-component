@@ -1,5 +1,7 @@
-import {useState, useEffect, useRef, useCallback, useLayoutEffect} from 'react'
-import {formatMessage, getSystemMessage} from './attachmentFormatters'
+import {useState, useEffect, useRef, useCallback, useLayoutEffect, useMemo} from 'react'
+import {getSystemMessage} from './attachmentFormatters'
+import {buildRequestMessages} from './messagePipeline'
+import {resolveChatLimits} from './chatOptions'
 import 'katex/dist/katex.min.css'
 import './Chat.css'
 import Settings from './Settings'
@@ -16,10 +18,9 @@ import {
     makeLegacyModelId,
     migrateModelConfiguration,
 } from './utils/modelConfig'
-import {ATTACHMENT_PAGE_CHARS, paginateAttachmentResult} from './utils/attachmentPaging'
+import {paginateAttachmentResult} from './utils/attachmentPaging'
 import {executeRegisteredToolCall, getRegisteredModelTools, registerModelTool} from './utils/streamingHandlers/tooling'
 import {
-    DEFAULT_REQUEST_TIMEOUT_MS,
     EmptyResponseError,
     createIdleTimeout,
     describeRequestError,
@@ -139,6 +140,10 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
     const [tier2SelectedIds, setTier2SelectedIds] = useState(() => new Set())
     const [showGuidancePicker, setShowGuidancePicker] = useState(false)
     const tier1LibraryRef = useRef(tier1Library)
+    // Request and tool-loop limits from options (requestTimeoutMs,
+    // maxToolRounds, ...), with defaults filled in. See chatOptions.js.
+    const limits = useMemo(() => resolveChatLimits(options), [options])
+
     useEffect(() => {
         tier1LibraryRef.current = tier1Library
     }, [tier1Library])
@@ -547,7 +552,7 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                     limit: {
                         type: 'integer',
                         minimum: 1,
-                        description: `Max characters to return (text/code/table only). Default and maximum ${ATTACHMENT_PAGE_CHARS}.`,
+                        description: `Max characters to return (text/code/table only). Default and maximum ${limits.attachmentPageChars}.`,
                     },
                 },
                 required: ['attachmentId'],
@@ -556,11 +561,11 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
             execute: async ({arguments: toolArguments, updateStatus}) => {
                 updateStatus('running', {result: 'Looking up attachment...'});
                 const {attachmentId, offset, limit} = toolArguments
-                return paginateAttachmentResult(fetchAttachmentById(attachmentId), {offset, limit})
+                return paginateAttachmentResult(fetchAttachmentById(attachmentId), {offset, limit}, {pageChars: limits.attachmentPageChars})
             },
         })
         return () => unregister()
-    }, [fetchAttachmentById])
+    }, [fetchAttachmentById, limits.attachmentPageChars])
 
 
     const copyToClipboard = async (text) => {
@@ -967,30 +972,19 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
         // fetch never times out on its own, so a stalled provider would leave
         // "Thinking..." up forever. The idle timeout aborts the request after
         // requestTimeoutMs without any data; it is paused while a tool runs.
-        const requestTimeoutMs = options?.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
-        const idle = createIdleTimeout(controller.signal, requestTimeoutMs)
+        const idle = createIdleTimeout(controller.signal, limits.requestTimeoutMs)
         const runningTools = new Set()
         let receivedText = ''
         let sawToolEvent = false
 
-        // Tier 1 conversation guidance folds into the system message on every
-        // request (unlike Tier 2 quick prompts, which are folded into the
-        // outgoing user message itself -- see handleSubmit).
-        const systemMessage = [getSystemMessage(), tier1GuidanceText]
-            .filter((part) => part && part.trim())
-            .join('\n\n')
-      //  const systemMessage = getSystemMessage()
-        const historyWithoutCurrent = newMessages.slice(0, -1)
-        const currentMessage = newMessages[newMessages.length - 1]
-        const preparedMessages = [
-            ...(systemMessage.trim() ? [{role: 'system', content: systemMessage}] : []),
-            ...historyWithoutCurrent
-            .filter(msg => ['user', 'assistant', 'system', 'tool'].includes(msg.role) && !msg.isToolCallTrace)
-            .map((msg) => formatMessage(msg, {includeInlineAttachments: false})),
-            ...[currentMessage]
-            .filter(msg => ['user', 'assistant', 'system', 'tool'].includes(msg.role) && !msg.isToolCallTrace)
-            .map((msg) => formatMessage(msg, {includeInlineAttachments: true}))
-        ]
+        // Everything done to the messages before they go into the request
+        // body is in src/messagePipeline. Tier 1 conversation guidance folds
+        // into the system message on every request (unlike Tier 2 quick
+        // prompts, which are folded into the outgoing user message itself --
+        // see handleSubmit).
+        const preparedMessages = buildRequestMessages(newMessages, {
+            systemParts: [getSystemMessage(), tier1GuidanceText],
+        })
         const onUpdateStreamingMessage = accumulatedResponse => {
             // A handler that ignores the abort signal may keep calling back
             // after a timeout or Stop; the turn is over by then.
@@ -1045,6 +1039,8 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                     // so long-thinking models aren't cut off.
                     onActivity: () => idle.touch(),
                     conversationId: activeConversationId,
+                    // Tool-loop limits for the built-in handlers.
+                    limits,
                 }
             ))
             // Settle on abort even if the handler never honours the signal.

@@ -6,20 +6,18 @@
 //   parts for a follow-up user message.
 // - Remaining text results are capped, and a per-turn budget limits the total
 //   amount of tool output (and number of calls) that one user turn can pull in.
-// - compactToolHistory() shrinks tool outputs from earlier rounds so they are
-//   not resent on every later round (Chat Completions path only).
+//
+// The guard only shapes tool results and keeps the per-turn counters. How the
+// results are put into request messages (image message, history compaction)
+// is in src/messagePipeline. Limits come from the chat options; see
+// src/chatOptions.js.
 
-export const TOOL_LIMITS = {
-    maxResultChars: 16000,
-    turnBudgetChars: 60000,
-    maxCallsPerTurn: 20,
-    maxImagesPerTurn: 4,
-    keepRecentRounds: 10,
-}
+import {toolGuardLimitsFrom} from '../../chatOptions'
+
+// Defaults, in the guard's own config names.
+export const TOOL_LIMITS = Object.freeze(toolGuardLimitsFrom())
 
 const IMAGE_PLACEHOLDER = '[image omitted from text; attached as an image in the following message]'
-const COMPACTED_PREFIX = '[Earlier tool output omitted to save context'
-const MIN_COMPACT_CHARS = 300
 
 const isImageDataUrl = (value) => typeof value === 'string' && /^data:image\//i.test(value)
 
@@ -52,7 +50,6 @@ export const createToolTurnGuard = (limits = {}) => {
     const config = {...TOOL_LIMITS, ...limits}
     const seen = new Map() // key -> callId of the successful call
     const compacted = new Set() // callIds whose output was elided from history
-    const imageMessages = new WeakSet()
     let calls = 0
     let usedChars = 0
     let usedImages = 0
@@ -116,52 +113,11 @@ export const createToolTurnGuard = (limits = {}) => {
         return {text, images, failed: false, error: ''}
     }
 
-    // Builds the user message that carries images for a set of tool calls.
-    // Must be appended after all tool-result messages of the round.
-    const makeImageMessage = (entries, {responsesApi = false} = {}) => {
-        const parts = []
-        entries.forEach(({toolCall, images}) => {
-            if (images.length === 0) return
-            const label = `Image(s) returned by tool call ${toolCall.name} (${toolCall.callId}).`
-            parts.push(responsesApi ? {type: 'input_text', text: label} : {type: 'text', text: label})
-            images.forEach((url) => {
-                parts.push(responsesApi
-                    ? {type: 'input_image', image_url: url}
-                    : {type: 'image_url', image_url: {url}})
-            })
-        })
-        if (parts.length === 0) return null
-        const message = {role: 'user', content: parts}
-        imageMessages.add(message)
-        return message
+    // Called by the message pipeline when a result's output is elided from
+    // the history: the model may then make the same call again.
+    const markCompacted = (callId) => {
+        compacted.add(callId)
     }
 
-    const compactToolHistory = (messages) => {
-        const roundStarts = []
-        messages.forEach((message, index) => {
-            if (message?.role === 'assistant' && Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
-                roundStarts.push(index)
-            }
-        })
-        if (roundStarts.length <= config.keepRecentRounds) return messages
-        const cutoff = roundStarts[roundStarts.length - config.keepRecentRounds]
-        return messages.map((message, index) => {
-            if (index >= cutoff) return message
-            if (imageMessages.has(message)) {
-                return {role: 'user', content: `${COMPACTED_PREFIX}: image(s)]`}
-            }
-            if (message?.role === 'tool' && typeof message.content === 'string'
-                && !message.content.startsWith(COMPACTED_PREFIX)
-                && message.content.length > MIN_COMPACT_CHARS) {
-                compacted.add(message.tool_call_id)
-                return {
-                    ...message,
-                    content: `${COMPACTED_PREFIX}, was ${message.content.length} chars. Call the tool again if you still need it.]`,
-                }
-            }
-            return message
-        })
-    }
-
-    return {check, shape, makeImageMessage, compactToolHistory}
+    return {check, shape, markCompacted, config}
 }

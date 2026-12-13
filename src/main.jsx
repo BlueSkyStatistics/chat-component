@@ -16,6 +16,7 @@ import {
   getRegisteredModelTools,
   registerModelTool
 } from "./utils/streamingHandlers/tooling.js";
+import {DEFAULT_CHAT_LIMITS, DEFAULT_MAX_TOOL_ROUNDS, resolveChatLimits} from './chatOptions'
 
 // Store the root instance
 let root = null;
@@ -65,7 +66,12 @@ function updateChatOptions(patch = {}) {
 //                           caps the conversation title shown in the header.
 //                           `showToolCalls` (default true) shows tool call steps
 //                           in the conversation; change it at runtime with
-//                           updateChatOptions().
+//                           updateChatOptions(). Request and tool-loop limits
+//                           (`requestTimeoutMs`, `maxToolRounds`,
+//                           `maxToolResultChars`, `toolTurnBudgetChars`,
+//                           `maxToolCallsPerTurn`, `maxToolImagesPerTurn`,
+//                           `keepRecentToolRounds`, `attachmentPageChars`) default
+//                           to DEFAULT_CHAT_LIMITS (see src/chatOptions.js).
 //   messageStreamingHandler - optional custom handler. It receives a resolved
 //                           runtime model with legacy endpoint/apiKey fields
 //                           where applicable plus its `credential` metadata.
@@ -116,6 +122,9 @@ function initChatComponent(
 export {
   initChatComponent,
   updateChatOptions,
+  DEFAULT_CHAT_LIMITS,
+  DEFAULT_MAX_TOOL_ROUNDS,
+  resolveChatLimits,
   ModelStorageInterface,
   LocalStorageProvider,
   ConversationStorageInterface,

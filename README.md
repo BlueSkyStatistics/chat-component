@@ -161,7 +161,7 @@ console.
 
 The fifth argument of `initChatComponent` is an `options` object
 (`addModelsAllowed`, `showCredentialLabel`, `titleMaxChars`, `showToolCalls`,
-`requestTimeoutMs`).
+and the request limits below).
 To change options after mounting, call `updateChatOptions` with the keys to
 change. It merges them into the current options and re-renders the mounted
 chat in place, so the open conversation, its messages and the input box keep
@@ -181,6 +181,36 @@ updateChatOptions({showToolCalls: true});
 the conversation. Hidden tool calls are only left out of the view; they stay in
 the conversation and reappear when the option is turned back on. While a turn
 is running tools with the option off, the "Thinking..." indicator stays up.
+
+#### Request and tool-loop limits
+
+These options replace constants that used to be hardcoded. Each falls back to
+its default when it is missing or not a valid number (numeric strings are
+accepted), so a host only passes what it wants to change. The defaults are
+exported as `DEFAULT_CHAT_LIMITS`.
+
+| Option | Default | What it limits |
+| --- | --- | --- |
+| `requestTimeoutMs` | `120000` | Idle time before a request is stopped; `0` turns it off |
+| `maxToolRounds` | `20` (OpenAI/Azure), `10` (other endpoints) | Tool-calling rounds in one user turn |
+| `maxToolResultChars` | `16000` | Size of one tool result sent to the model; longer ones are cut |
+| `toolTurnBudgetChars` | `60000` | Total tool output one user turn may add to the context |
+| `maxToolCallsPerTurn` | `20` | Tool calls in one user turn |
+| `maxToolImagesPerTurn` | `4` | Images (charts) tools may return in one user turn |
+| `keepRecentToolRounds` | `10` | Tool rounds kept in full; older tool output is replaced by a note (Chat Completions endpoints) |
+| `attachmentPageChars` | `12000` | Page size of `fetchAttachmentById` for text, code and table data |
+
+The resolved limits are passed to the streaming handler as `callbacks.limits`
+(its fifth argument), so a custom handler can honour them too.
+
+#### Message pipeline
+
+Every change made to the conversation's messages on their way into a request
+body is in `src/messagePipeline` (see the overview at the top of its
+`index.js`): the request stage (drop non-sendable items, inline the current
+message's attachments and compact older ones to references, add the system
+message), the tool-round stage (append each round, compact old tool output) and
+the Responses API encoding.
 
 `updateChatOptions` is also returned by `initChatComponent`. Note that calling
 `initChatComponent` again replaces the options wholesale with the ones it is
