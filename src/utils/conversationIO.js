@@ -321,6 +321,25 @@ export const buildConversationsHtml = (conversations, options) => {
           }
           return '<pre>' + escapeHtml(t) + '</pre>';
         }
+        function renderTableRows(rows, tag) {
+          return (Array.isArray(rows) ? rows : []).map(function (row) {
+            return '<tr>' + (Array.isArray(row) ? row : []).map(function (cell) {
+              var obj = cell && typeof cell === 'object';
+              var text = obj ? cell.text : cell;
+              var cellTag = tag || (obj && cell.header ? 'th' : 'td');
+              var attrs = '';
+              if (obj && cell.colSpan > 1) attrs += ' colspan="' + Number(cell.colSpan) + '"';
+              if (obj && cell.rowSpan > 1) attrs += ' rowspan="' + Number(cell.rowSpan) + '"';
+              return '<' + cellTag + attrs + '>' + escapeHtml(text) + '</' + cellTag + '>';
+            }).join('') + '</tr>';
+          }).join('');
+        }
+        function renderTableData(t) {
+          var head = Array.isArray(t.head) && t.head.length ? '<thead>' + renderTableRows(t.head, 'th') + '</thead>' : '';
+          var foot = Array.isArray(t.foot) && t.foot.length ? '<tfoot>' + renderTableRows(t.foot) + '</tfoot>' : '';
+          return '<table>' + (t.caption ? '<caption>' + escapeHtml(t.caption) + '</caption>' : '') +
+            head + '<tbody>' + renderTableRows(t.body) + '</tbody>' + foot + '</table>';
+        }
         function renderAttachment(att) {
           var type = (att && att.type) || '';
           var meta = (att && att.metadata) || {};
@@ -338,7 +357,12 @@ export const buildConversationsHtml = (conversations, options) => {
               '</div>';
           }
           if (type === 'table') {
-            // Tables are exported as raw HTML by the chat component; trust the
+            if (att.data && typeof att.data === 'object' && att.data.kind === 'table') {
+              return '<div class="att att-table">' + titleHtml +
+                '<div class="att-html">' + renderTableData(att.data) + '</div>' +
+                '</div>';
+            }
+            // Older conversations hold the table as raw HTML; trust the
             // author's own data here so the table renders as it did in chat.
             return '<div class="att att-table">' + titleHtml +
               '<div class="att-html">' + (att.data || '') + '</div>' +

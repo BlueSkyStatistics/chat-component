@@ -1,3 +1,5 @@
+import {toModelAttachment} from './utils/tableData'
+
 // Initialize templates object in window if it doesn't exist
 if (typeof window !== 'undefined' && !window.attachmentTemplates) {
     window.attachmentTemplates = '__PRELOADED_TEMPLATES__' in window ? {...__PRELOADED_TEMPLATES__} : {}
@@ -50,10 +52,10 @@ const applyTemplate = (template, data, metadata = {}) => {
     let result = template;
     // Replace metadata placeholders
     for (const [key, value] of Object.entries(metadata)) {
-        result = result.replace(new RegExp(`{{${key}}}`, 'g'), value || '');
+        result = result.replace(new RegExp(`{{${key}}}`, 'g'), () => (value || ''));
     }
-    // Replace data placeholder
-    result = result.replace(/{{data}}/g, data);
+    // Replace data placeholder (a function, so "$&" etc. in the data stay literal)
+    result = result.replace(/{{data}}/g, () => data);
     return result;
 };
 
@@ -61,13 +63,14 @@ const applyTemplate = (template, data, metadata = {}) => {
  * Format a single attachment based on its type
  * @param {Object} attachment - The attachment object to format
  * @param {string} attachment.type - The type of attachment ('code', 'chart', 'table')
- * @param {string} attachment.data - The attachment data
+ * @param {string|Object} attachment.data - The attachment data (tables: structured data or legacy HTML)
  * @param {Object} attachment.metadata - Additional metadata for the attachment
  * @returns {string} Formatted attachment string
  */
-export const formatAttachment = (attachment) => {
+export const formatAttachment = (rawAttachment) => {
+    // Tables are sent as compact text built from their data, never as HTML.
+    const attachment = toModelAttachment(rawAttachment);
     const template = getTemplate(attachment.type);
-    console.log('Formatting attachment:', attachment, 'Using template:', template);
     return template ? applyTemplate(template, attachment.data, attachment.metadata) : attachment.data;
 };
 
