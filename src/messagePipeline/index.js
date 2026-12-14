@@ -7,7 +7,8 @@
 //
 //   1. Request stage, once per user turn (Chat.jsx -> buildRequestMessages)
 //        selectSendable        drop errors, tool-call traces, unknown roles
-//        formatAttachments     inline the current message's attachments,
+//        formatAttachments     inline the current message's attachments
+//                              (tables as compact text, utils/tableData.js),
 //                              compact older ones to fetchable references
 //        prependSystemMessage  host system template + Tier 1 guidance
 //

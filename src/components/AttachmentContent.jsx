@@ -1,5 +1,6 @@
 import {Prism as SyntaxHighlighter} from 'react-syntax-highlighter'
 import {vscDarkPlus} from 'react-syntax-highlighter/dist/esm/styles/prism'
+import TableView from './TableView'
 
 function AttachmentContent({ attachment, onCopy }) {
     return (
@@ -32,7 +33,7 @@ function AttachmentContent({ attachment, onCopy }) {
             )}
             {attachment.type === 'table' && (
                 <div className="table-wrapper">
-                    <div dangerouslySetInnerHTML={{__html: attachment.data}}/>
+                    <TableView data={attachment.data}/>
                 </div>
             )}
         </div>

@@ -19,6 +19,7 @@ import {
     migrateModelConfiguration,
 } from './utils/modelConfig'
 import {paginateAttachmentResult} from './utils/attachmentPaging'
+import {normalizeTableData} from './utils/tableData'
 import {executeRegisteredToolCall, getRegisteredModelTools, registerModelTool} from './utils/streamingHandlers/tooling'
 import {
     EmptyResponseError,
@@ -356,7 +357,7 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
         const normalized = incoming.map((element) => ({
             id: element.id !== undefined ? element.id : Date.now() + Math.random(),
             type: element.type,
-            data: element.data,
+            data: element.type === 'table' ? normalizeTableData(element.data) : element.data,
             metadata: element.metadata || {},
             output: element.output || null,
             initialMessage: element.initialMessage,
@@ -480,7 +481,8 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                 const attachment = {
                     id: itemId,
                     type: element.type, // 'code', 'chart', 'table'
-                    data: element.data,
+                    // Tables arrive as HTML; keep only their data (utils/tableData.js).
+                    data: element.type === 'table' ? normalizeTableData(element.data) : element.data,
                     metadata: element.metadata || {},
                     output: element.output || null, // { id, title }
                     initialMessage: element.initialMessage,
