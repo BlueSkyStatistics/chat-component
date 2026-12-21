@@ -11,6 +11,8 @@ import ToolCallGroup from './components/ToolCallGroup'
 import PendingAttachments from './components/PendingAttachments'
 import GuidancePicker from './components/GuidancePicker'
 import QuickPromptsMenu from './components/QuickPromptsMenu'
+import ChatWelcome from './components/ChatWelcome'
+import DictationButton, {useDictation} from './components/DictationButton'
 import {deriveConversationTitle, makeConversationId} from './utils/conversationIO'
 import {
     getRuntimeModel,
@@ -32,6 +34,12 @@ const DEFAULT_TITLE = 'New Conversation'
 const DEFAULT_TITLE_MAX_CHARS = 20
 const AUTOSAVE_DEBOUNCE_MS = 500
 const PIN_BOTTOM_THRESHOLD_PX = 80
+// Composer texts a host can replace through options (inputPlaceholder,
+// disclaimer; an empty disclaimer hides the line).
+export const DEFAULT_INPUT_PLACEHOLDER = 'Ask anything…'
+export const DEFAULT_DISCLAIMER = 'AI can make mistakes. Check important results.'
+// The message box grows with its text up to this many lines, then scrolls.
+const COMPOSER_MAX_LINES = 6
 
 // Array.from splits on code points so an emoji is never cut in half.
 const truncateTitle = (title, maxChars) => {
@@ -143,6 +151,16 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
     // Request and tool-loop limits from options (requestTimeoutMs,
     // maxToolRounds, ...), with defaults filled in. See chatOptions.js.
     const limits = useMemo(() => resolveChatLimits(options), [options])
+    const [inputFocused, setInputFocused] = useState(false)
+    // Dictation: only when the host passes a speech-to-text adapter
+    // (options.dictation, see components/DictationButton.jsx).
+    const inputValueRef = useRef(inputValue)
+    inputValueRef.current = inputValue
+    const dictation = useDictation(options?.dictation, {
+        getText: () => inputValueRef.current,
+        setText: setInputValue,
+        onError: (message) => setModelNotice(`Dictation stopped: ${message}`),
+    })
 
     useEffect(() => {
         tier1LibraryRef.current = tier1Library
@@ -1101,6 +1119,7 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
 
     async function handleSubmit(e) {
         e.preventDefault()
+        if (dictation.listening) dictation.stop()
         // Tier 2 quick prompts become part of the message they were staged
         // for -- so what's shown in the transcript is exactly what was sent,
         // same transparency principle as attachments.
@@ -1199,6 +1218,61 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
 
     const tier2SelectedPrompts = tier2Library.prompts.filter((prompt) => tier2SelectedIds.has(prompt.id))
 
+    // Grow the message box with its text, up to COMPOSER_MAX_LINES lines,
+    // then let it scroll. Rerun when the text changes and when the box gets
+    // narrower or wider (the panel is resized), since that changes wrapping.
+    const fitComposerHeight = useCallback(() => {
+        const input = inputRef.current
+        if (!input) return
+        const style = window.getComputedStyle(input)
+        const lineHeight = parseFloat(style.lineHeight) || 20
+        const chrome = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+            + (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0)
+        const maxHeight = lineHeight * COMPOSER_MAX_LINES + chrome
+        input.style.height = 'auto'
+        const wanted = input.scrollHeight + (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0)
+        input.style.height = `${Math.min(wanted, maxHeight)}px`
+        input.style.overflowY = wanted > maxHeight ? 'auto' : 'hidden'
+    }, [])
+
+    useLayoutEffect(() => {
+        fitComposerHeight()
+    }, [inputValue, fitComposerHeight])
+
+    useEffect(() => {
+        const input = inputRef.current
+        if (!input || typeof ResizeObserver === 'undefined') return undefined
+        let lastWidth = input.clientWidth
+        const observer = new ResizeObserver(() => {
+            if (input.clientWidth === lastWidth) return
+            lastWidth = input.clientWidth
+            fitComposerHeight()
+        })
+        observer.observe(input)
+        return () => observer.disconnect()
+    }, [fitComposerHeight])
+
+    const showWelcome = options?.welcome !== false
+        && !isStreaming
+        && !messages.some((message) => message?.role === 'user')
+    const welcome = options?.welcome && typeof options.welcome === 'object' ? options.welcome : {}
+    const inputPlaceholder = options?.inputPlaceholder || DEFAULT_INPUT_PLACEHOLDER
+    const disclaimer = typeof options?.disclaimer === 'string' ? options.disclaimer.trim() : DEFAULT_DISCLAIMER
+    const canSend = !!inputValue.trim() || tier2SelectedPrompts.length > 0
+    const guidanceCount = tier1SelectedIds.size
+    const selectedCredential = selectedModel
+        ? credentials.find((credential) => credential.id === selectedModel.credentialId)
+        : null
+    const pickStarter = (text) => {
+        setInputValue(text)
+        setTimeout(() => {
+            const input = inputRef.current
+            if (!input) return
+            input.focus()
+            input.setSelectionRange(text.length, text.length)
+        }, 0)
+    }
+
     // Host-controlled via options.showToolCalls (live updates go through
     // updateChatOptions in main.jsx). With tool calls hidden, a turn that is
     // busy running tools has nothing visible yet, so keep "Thinking..." up.
@@ -1255,44 +1329,41 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                     {hasTier1Storage && (
                         <button
                             type="button"
-                            className={`btn btn-sm position-relative p-1 m-0 ${tier1SelectedIds.size > 0 ? 'btn-link' : 'btn-link text-muted'}`}
+                            className={`chat-guidance-chip${guidanceCount > 0 ? ' is-active' : ''}`}
                             onClick={() => setShowGuidancePicker(true)}
-                            title={tier1SelectedIds.size > 0
-                                ? `Conversation guidance (${tier1SelectedIds.size} active)`
+                            title={guidanceCount > 0
+                                ? `Conversation guidance (${guidanceCount} active)`
+                                : 'Conversation guidance'}
+                            aria-label={guidanceCount > 0
+                                ? `Conversation guidance, ${guidanceCount} active`
                                 : 'Conversation guidance'}
                         >
-                            <i className="fas fa-shield-alt"></i>
-                            {tier1SelectedIds.size > 0 && (
-                                <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-primary">
-                                    {tier1SelectedIds.size}
-                                </span>
-                            )}
+                            <i className="fas fa-list-ul" aria-hidden="true"></i>
+                            <span>Guidance</span>
+                            {guidanceCount > 0 && <span className="chat-guidance-count">· {guidanceCount}</span>}
                         </button>
-                    )}
-                    {selectedModel && (
-                        <span className="d-flex flex-column align-items-end lh-sm chat-model-info">
-                            <span className="chat-model-name" title={selectedModel.name}>{selectedModel.name}</span>
-                            {(options?.showCredentialLabel ?? true) && (
-                                <span className="small text-muted">
-                                    {credentials.find((credential) => credential.id === selectedModel.credentialId)
-                                        ? credentials.find((credential) => credential.id === selectedModel.credentialId).label?.trim() || 'Managed credentials'
-                                        : 'Unassigned / external'}
-                                </span>
-                            )}
-                        </span>
                     )}
                     <div className="dropdown">
                         <button
-                            className="btn btn-link btn-sm p-1 m-0"
+                            className="chat-model-switcher"
                             type="button"
                             data-bs-toggle="dropdown"
                             aria-expanded="false"
-                            title="Settings"
+                            title={selectedModel ? `Model: ${selectedModel.name}` : 'Choose a model'}
+                            aria-label={selectedModel ? `Model: ${selectedModel.name}. Change model` : 'Choose a model'}
                         >
-                            <i className="fas fa-cog"></i>
+                            <span className="chat-model-name">{selectedModel ? selectedModel.name : 'Choose model'}</span>
+                            <i className="fas fa-chevron-down" aria-hidden="true"></i>
                         </button>
                         <div className="dropdown-menu dropdown-menu-end" style={{minWidth: '250px'}}>
                             <div className="px-3 py-2">
+                                {selectedModel && (options?.showCredentialLabel ?? true) && (
+                                    <div className="small text-muted mb-2 chat-model-credential">
+                                        {selectedCredential
+                                            ? selectedCredential.label?.trim() || 'Managed credentials'
+                                            : 'Unassigned / external'}
+                                    </div>
+                                )}
                                 <label className="form-label mb-1 small text-muted">Select Model</label>
                                 <div className="d-flex gap-2 mb-2">
                                     <select 
@@ -1356,7 +1427,15 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
             )}
             <div className="chat-messages-shell flex-grow-1 position-relative">
                 <div className="chat-messages py-2" ref={chatMessagesRef}>
-                    {groupMessagesForRender(messages, {showToolCalls}).map((item) => (
+                    {showWelcome && (
+                        <ChatWelcome
+                            title={welcome.title}
+                            subtitle={welcome.subtitle}
+                            prompts={welcome.prompts}
+                            onPick={pickStarter}
+                        />
+                    )}
+                    {!showWelcome && groupMessagesForRender(messages, {showToolCalls}).map((item) => (
                         item.type === 'toolGroup' ? (
                             <ToolCallGroup
                                 key={item.key}
@@ -1414,17 +1493,26 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                 />
             )}
 
-            <form onSubmit={handleSubmit} className="border-top p-2 m-0 pt-3">
-                <div className="input-group">
+            <form onSubmit={handleSubmit} className="chat-composer-form border-top m-0">
+                {dictation.listening && (
+                    <div className="chat-dictation-status" role="status">
+                        <span className="chat-dictation-level" aria-hidden="true">
+                            <span></span><span></span><span></span><span></span>
+                        </span>
+                        <span>Listening… Click the microphone or press Esc to stop. Nothing is sent until you press Send.</span>
+                    </div>
+                )}
+                <div className="chat-composer">
                     {pendingAttachments.length > 0 && (
                         <button
                             type="button"
-                            className="btn btn-secondary position-relative m-0 mr-2"
+                            className="chat-composer-icon-btn position-relative"
                             onClick={() => setShowAttachmentBar(!showAttachmentBar)}
                             title={showAttachmentBar ? "Hide attachments" : "Show attachments"}
+                            aria-label={`${showAttachmentBar ? 'Hide' : 'Show'} attachments (${pendingAttachments.length})`}
                         >
-                            <i className="fas fa-paperclip"></i>
-                            <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-secondary">
+                            <i className="fas fa-paperclip" aria-hidden="true"></i>
+                            <span className="chat-composer-badge">
                                 {pendingAttachments.length}
                             </span>
                         </button>
@@ -1444,26 +1532,41 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                         value={inputValue}
                         onChange={(e) => setInputValue(e.target.value)}
                         onKeyDown={(e) => {
+                            if (e.key === 'Escape' && dictation.listening) {
+                                e.preventDefault();
+                                dictation.stop();
+                                return;
+                            }
                             if (e.key === 'Enter' && !e.shiftKey) {
                                 e.preventDefault();
                                 handleSubmit(e);
                             }
                         }}
-                        placeholder="Type a message... (Shift+Enter for new line)"
-                        className="form-control px-1"
+                        onFocus={() => setInputFocused(true)}
+                        onBlur={() => setInputFocused(false)}
+                        placeholder={dictation.listening ? 'Listening…' : inputPlaceholder}
+                        aria-label="Message"
+                        className="chat-composer-input"
                         rows="1"
-                        style={{resize: 'vertical', minHeight: '38px'}}
                     />
+                    <DictationButton dictation={dictation} disabled={isStreaming}/>
                     <button
                         type="submit"
-                        className={`m-0 btn ${isStreaming ? 'btn-danger' : 'btn-primary'}`}
+                        className={`chat-composer-send${isStreaming ? ' is-stop' : ''}`}
                         onClick={isStreaming ? stopStreaming : undefined}
+                        disabled={!isStreaming && !canSend}
                         title={isStreaming ? "Stop streaming" : "Send message"}
+                        aria-label={isStreaming ? 'Stop' : 'Send'}
                     >
-                        <i className={`fas fa-${isStreaming ? 'stop' : 'paper-plane'} me-2`}></i>
-                        {isStreaming ? 'Stop' : 'Send'}
+                        <i className={`fas fa-${isStreaming ? 'stop' : 'arrow-up'}`} aria-hidden="true"></i>
                     </button>
                 </div>
+                {(disclaimer || inputFocused) && (
+                    <div className="chat-composer-footer">
+                        {disclaimer && <span className="chat-disclaimer">{disclaimer}</span>}
+                        {inputFocused && <span className="chat-composer-hint">Shift+Enter for a new line</span>}
+                    </div>
+                )}
             </form>
             {showSettings && (
                 <Settings

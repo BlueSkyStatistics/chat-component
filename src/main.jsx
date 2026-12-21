@@ -72,6 +72,16 @@ function updateChatOptions(patch = {}) {
 //                           `maxToolCallsPerTurn`, `maxToolImagesPerTurn`,
 //                           `keepRecentToolRounds`, `attachmentPageChars`) default
 //                           to DEFAULT_CHAT_LIMITS (see src/chatOptions.js).
+//                           `welcome` ({title, subtitle, prompts}) fills the
+//                           screen shown while a conversation has no user
+//                           message (up to 4 starter prompts; clicking one puts
+//                           it in the message box); `welcome: false` shows the
+//                           old greeting bubble instead. `inputPlaceholder`
+//                           replaces "Ask anything…". `disclaimer` is the note
+//                           under the message box ('' hides it). `dictation` is
+//                           a speech-to-text adapter ({check?, start}); the
+//                           microphone button only shows with one (see
+//                           src/components/DictationButton.jsx).
 //   messageStreamingHandler - optional custom handler. It receives a resolved
 //                           runtime model with legacy endpoint/apiKey fields
 //                           where applicable plus its `credential` metadata.
