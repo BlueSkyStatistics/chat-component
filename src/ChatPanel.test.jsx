@@ -99,6 +99,41 @@ describe('Chat panel: welcome screen', () => {
     })
 })
 
+describe('Chat panel: header', () => {
+    it('labels the guidance chip and shows the active count', async () => {
+        const tier1PromptStorage = {
+            getPrompts: vi.fn().mockResolvedValue({
+                allowCustom: false,
+                prompts: [
+                    {id: 'p1', label: 'Plain language', promptText: 'Explain simply.', defaultSelected: true},
+                    {id: 'p2', label: 'Show code', promptText: 'Show R code.'},
+                ],
+            }),
+        }
+        const modelStorage = makeModelStorage()
+        render(
+            <Chat
+                modelStorage={modelStorage}
+                conversationStorage={null}
+                onConversationError={() => {}}
+                options={{addModelsAllowed: true}}
+                messageStreamingHandler={vi.fn()}
+                tier1PromptStorage={tier1PromptStorage}
+            />
+        )
+        const chip = await screen.findByRole('button', {name: 'Conversation guidance, 1 active'})
+        expect(chip.className).toContain('is-active')
+        expect(chip.textContent).toBe('Guidance· 1')
+    })
+
+    it('opens the model menu from one button showing the model name', async () => {
+        await setup()
+        const switcher = screen.getByRole('button', {name: 'Model: Test model. Change model'})
+        expect(switcher.textContent).toBe('Test model')
+        expect(screen.queryByTitle('Settings')).toBeNull()
+    })
+})
+
 describe('Chat panel: composer', () => {
     it('shows the default accuracy note, the host text, or none', async () => {
         await setup()

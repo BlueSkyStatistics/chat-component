@@ -38,7 +38,7 @@ function GuidancePicker({prompts, allowCustom, selectedIds, onToggle, onAddCusto
     return (
         <BskyDialog
             title="Conversation guidance"
-            icon={<Icons.shield/>}
+            icon={<Icons.list/>}
             subtitle="Selections apply to every message in this conversation."
             width={600}
             onClose={onClose}

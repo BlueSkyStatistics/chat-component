@@ -21,6 +21,9 @@
     overflow-anchor: none;
     display: flex;
     flex-direction: column;
+    /* Bubbles keep clear of the edges of the message area. */
+    padding-left: 12px;
+    padding-right: 12px;
 }
 
 /* Anchor messages to the bottom, just above the input. An auto top margin
