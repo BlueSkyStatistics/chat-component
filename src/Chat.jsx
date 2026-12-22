@@ -1540,7 +1540,10 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                         onBlur={() => setInputFocused(false)}
                         placeholder={dictation.listening ? 'Listening…' : dictation.transcribing ? 'Transcribing…' : inputPlaceholder}
                         aria-label="Message"
-                        className="chat-composer-input"
+                        // While dictating, the box shows the live preview: read-only, in a lighter
+                        // colour, until the final text replaces it.
+                        readOnly={dictation.busy}
+                        className={`chat-composer-input${dictation.busy ? ' is-dictating' : ''}`}
                         rows="1"
                     />
                     <DictationButton dictation={dictation} disabled={isStreaming}/>

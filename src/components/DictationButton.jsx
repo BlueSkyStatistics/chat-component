@@ -23,6 +23,9 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 //     //    transcript (a string). While it is pending the chat shows
 //     //    Transcribing. If the engine stops by itself, call onTranscribing()
 //     //    and then onText(text) and onEnd(), or onError(error).
+//  - Both: an after-stopping engine may also call onText while listening
+//    with a preview; the box shows it read-only and lighter until the
+//    final text from the stop function replaces it.
 //     // The stop function is called with {cancel: true} when the user
 //     // cancels: drop the recording and any transcript still to come.
 //     // Call onError(error) when anything fails.

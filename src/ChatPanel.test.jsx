@@ -270,6 +270,27 @@ describe('Chat panel: dictation', () => {
         expect(handler).not.toHaveBeenCalled()
     })
 
+    it('shows a live preview while listening, then the final text', async () => {
+        const adapter = makeBatchAdapter()
+        const {input} = await setup({dictation: adapter})
+        fireEvent.change(input, {target: {value: 'Please'}})
+        fireEvent.click(screen.getByRole('button', {name: 'Dictate'}))
+        await waitFor(() => expect(adapter.start).toHaveBeenCalled())
+
+        act(() => adapter.callbacks.onText('run a cruscal'))
+        expect(input.value).toBe('Please run a cruscal')
+        expect(input.readOnly).toBe(true)
+        expect(input.className).toMatch(/is-dictating/)
+
+        fireEvent.click(screen.getByRole('button', {name: 'Stop dictation'}))
+        expect(input.value).toBe('Please run a cruscal')
+        expect(input.readOnly).toBe(true)
+        await act(async () => adapter.pending.resolve('run a Kruskal-Wallis test'))
+        expect(input.value).toBe('Please run a Kruskal-Wallis test')
+        expect(input.readOnly).toBe(false)
+        expect(input.className).not.toMatch(/is-dictating/)
+    })
+
     it('drops the transcript when the user cancels', async () => {
         const adapter = makeBatchAdapter()
         const {input} = await setup({dictation: adapter})

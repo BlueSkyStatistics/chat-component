@@ -738,6 +738,12 @@
     color: var(--chat-composer-placeholder, #6c757d);
 }
 
+/* Dictation: the live preview, until the final text replaces it. */
+.chat-composer-input.is-dictating {
+    color: var(--chat-composer-preview, #6c757d);
+    cursor: default;
+}
+
 .chat-composer-icon-btn,
 .chat-composer-send {
     flex: none;
