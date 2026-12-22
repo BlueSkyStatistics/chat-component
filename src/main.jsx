@@ -80,8 +80,8 @@ function updateChatOptions(patch = {}) {
 //                           replaces "Ask anything…". `disclaimer` is the note
 //                           under the message box ('' hides it). `dictation` is
 //                           a speech-to-text adapter ({check?, title?, maxSeconds?, start}),
-//                           live or transcribing after it stops; the
-//                           src/components/DictationButton.jsx).
+//                           live or transcribing after it stops. The microphone
+//                           button only shows with one (see src/components/DictationButton.jsx).
 //   messageStreamingHandler - optional custom handler. It receives a resolved
 //                           runtime model with legacy endpoint/apiKey fields
 //                           where applicable plus its `credential` metadata.
