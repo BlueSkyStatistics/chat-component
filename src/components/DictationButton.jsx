@@ -9,11 +9,24 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 //     // {available: boolean, reason?: string}; reason is shown as the tooltip
 //     // of the disabled button. Called once when the chat mounts.
 //     check() {},
-//     // Starts listening. Call onText(text) with the whole transcript so far
-//     // each time it changes, onEnd() when listening stops by itself, and
-//     // onError(error) when it fails. Returns (or resolves to) a function
-//     // that stops listening.
-//     start({onText, onEnd, onError}) {},
+//     // Optional. Tooltip of the microphone, e.g. where speech is turned
+//     // into text. Default 'Dictate'.
+//     title: '',
+//     // Optional. Longest recording in seconds: the chat shows a timer,
+//     // warns 30 seconds before, and stops by itself at the limit.
+//     maxSeconds: 300,
+//     // Starts listening. Returns (or resolves to) a function that stops
+//     // listening. Two kinds of engine are supported:
+//     //  - Live: call onText(text) with the whole transcript so far each
+//     //    time it changes, and onEnd() when listening stops by itself.
+//     //  - After stopping: the stop function returns a Promise for the
+//     //    transcript (a string). While it is pending the chat shows
+//     //    Transcribing. If the engine stops by itself, call onTranscribing()
+//     //    and then onText(text) and onEnd(), or onError(error).
+//     // The stop function is called with {cancel: true} when the user
+//     // cancels: drop the recording and any transcript still to come.
+//     // Call onError(error) when anything fails.
+//     start({onText, onEnd, onError, onTranscribing}) {},
 //   }
 //
 // Dictated text goes into the message box after what was already typed. It
@@ -21,14 +34,34 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 // the user reads it and presses Send.
 
 const toMessage = (error) => (error?.message || String(error || '')).trim() || 'Dictation failed.'
+const isThenable = (value) => !!value && typeof value.then === 'function'
+
+export const formatClock = (seconds) => {
+    const s = Math.max(0, Math.floor(seconds))
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+// Seconds before the limit at which the chat warns that it will stop.
+export const DICTATION_WARN_SECONDS = 30
 
 export const useDictation = (adapter, {getText, setText, onError} = {}) => {
-    const [listening, setListening] = useState(false)
+    // idle | listening | transcribing
+    const [phase, setPhase] = useState('idle')
+    const [elapsed, setElapsed] = useState(0)
     const [availability, setAvailability] = useState({available: true, reason: ''})
     const stopRef = useRef(null)
     const sessionRef = useRef(0)
+    const prefixRef = useRef('')
+    const phaseRef = useRef('idle')
+    phaseRef.current = phase
+    // Sets the phase now, so a click before the next render sees it.
+    const goTo = useCallback((next) => {
+        phaseRef.current = next
+        setPhase(next)
+    }, [])
     const callbacksRef = useRef({getText, setText, onError})
     callbacksRef.current = {getText, setText, onError}
+    const maxSeconds = Number(adapter?.maxSeconds) > 0 ? Number(adapter.maxSeconds) : 0
 
     useEffect(() => {
         let cancelled = false
@@ -57,70 +90,162 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
         if (session !== sessionRef.current) return
         sessionRef.current += 1
         stopRef.current = null
-        setListening(false)
+        goTo('idle')
+    }, [goTo])
+
+    const fail = useCallback((session, error) => {
+        if (session !== sessionRef.current) return
+        finish(session)
+        callbacksRef.current.onError?.(toMessage(error))
+    }, [finish])
+
+    const putText = useCallback((session, text) => {
+        if (session !== sessionRef.current) return
+        callbacksRef.current.setText?.(`${prefixRef.current}${text || ''}`)
     }, [])
 
     const stop = useCallback(() => {
+        if (phaseRef.current !== 'listening') return
+        const session = sessionRef.current
+        const stopFn = stopRef.current
+        let result
+        try {
+            result = typeof stopFn === 'function' ? stopFn() : undefined
+        } catch (error) {
+            fail(session, error)
+            return
+        }
+        if (!isThenable(result)) {
+            finish(session)
+            return
+        }
+        goTo('transcribing')
+        result.then(
+            (text) => {
+                if (typeof text === 'string') putText(session, text)
+                finish(session)
+            },
+            (error) => fail(session, error),
+        )
+    }, [finish, fail, putText, goTo])
+
+    const cancel = useCallback(() => {
+        if (phaseRef.current === 'idle') return
         const stopFn = stopRef.current
         finish(sessionRef.current)
         if (typeof stopFn === 'function') {
             try {
-                stopFn()
+                const result = stopFn({cancel: true})
+                if (isThenable(result)) result.catch(() => {})
             } catch (error) {
-                console.error('Stopping dictation failed:', error)
+                console.error('Cancelling dictation failed:', error)
             }
         }
     }, [finish])
 
     const start = useCallback(async () => {
-        if (!adapter?.start || listening) return
+        if (!adapter?.start || phaseRef.current !== 'idle') return
         const session = sessionRef.current + 1
         sessionRef.current = session
         const before = callbacksRef.current.getText?.() || ''
-        const prefix = before && !/\s$/.test(before) ? `${before} ` : before
-        setListening(true)
+        prefixRef.current = before && !/\s$/.test(before) ? `${before} ` : before
+        setElapsed(0)
+        goTo('listening')
         try {
             const stopFn = await adapter.start({
-                onText: (text) => {
-                    if (session !== sessionRef.current) return
-                    callbacksRef.current.setText?.(`${prefix}${text || ''}`)
-                },
+                onText: (text) => putText(session, text),
                 onEnd: () => finish(session),
-                onError: (error) => {
-                    if (session !== sessionRef.current) return
-                    finish(session)
-                    callbacksRef.current.onError?.(toMessage(error))
+                onError: (error) => fail(session, error),
+                onTranscribing: () => {
+                    if (session === sessionRef.current && phaseRef.current === 'listening') goTo('transcribing')
                 },
             })
             if (session === sessionRef.current) {
                 stopRef.current = stopFn
             } else if (typeof stopFn === 'function') {
-                // Stopped (or the chat closed) while starting up.
-                stopFn()
+                // Cancelled (or the chat closed) while starting up.
+                stopFn({cancel: true})
             }
         } catch (error) {
-            if (session !== sessionRef.current) return
-            finish(session)
-            callbacksRef.current.onError?.(toMessage(error))
+            fail(session, error)
         }
-    }, [adapter, listening, finish])
+    }, [adapter, finish, fail, putText, goTo])
 
-    // Stop listening when the chat unmounts.
+    // The recording timer, and the stop at the limit.
+    useEffect(() => {
+        if (phase !== 'listening') return undefined
+        const startedAt = Date.now()
+        const timer = setInterval(() => setElapsed((Date.now() - startedAt) / 1000), 250)
+        return () => clearInterval(timer)
+    }, [phase])
+
+    useEffect(() => {
+        if (phase === 'listening' && maxSeconds && elapsed >= maxSeconds) stop()
+    }, [phase, elapsed, maxSeconds, stop])
+
+    // Stop listening, and drop any transcript still to come, when the chat unmounts.
     useEffect(() => () => {
         const stopFn = stopRef.current
+        const wasBusy = phaseRef.current !== 'idle'
         sessionRef.current += 1
-        if (typeof stopFn === 'function') stopFn()
+        if (wasBusy && typeof stopFn === 'function') {
+            try {
+                const result = stopFn({cancel: true})
+                if (isThenable(result)) result.catch(() => {})
+            } catch (error) {
+                console.error('Stopping dictation failed:', error)
+            }
+        }
     }, [])
 
+    const listening = phase === 'listening'
+    const transcribing = phase === 'transcribing'
     return {
         enabled: !!adapter?.start,
         available: availability.available,
         reason: availability.reason,
+        title: adapter?.title || 'Dictate',
         listening,
+        transcribing,
+        busy: listening || transcribing,
+        elapsed,
+        maxSeconds,
         start,
         stop,
+        cancel,
         toggle: listening ? stop : start,
     }
+}
+
+// The line above the message box while dictating: what is happening, the
+// timer, and a way out.
+export function DictationStatus({dictation}) {
+    if (dictation.transcribing) {
+        return (
+            <div className="chat-dictation-status" role="status">
+                <i className="fas fa-circle-notch fa-spin chat-dictation-spinner" aria-hidden="true"></i>
+                <span className="chat-dictation-text">Turning your speech into text…</span>
+                <button type="button" className="chat-dictation-cancel" onClick={dictation.cancel}>Cancel</button>
+            </div>
+        )
+    }
+    if (!dictation.listening) return null
+    const {elapsed, maxSeconds} = dictation
+    const remaining = maxSeconds ? maxSeconds - elapsed : Infinity
+    const text = remaining <= DICTATION_WARN_SECONDS
+        ? `Stopping in ${formatClock(Math.ceil(remaining))}. Click the microphone or press Esc to finish now.`
+        : 'Listening… Click the microphone or press Esc when you’re done. Nothing is sent until you press Send.'
+    return (
+        <div className="chat-dictation-status" role="status">
+            <span className="chat-dictation-level" aria-hidden="true">
+                <span></span><span></span><span></span><span></span>
+            </span>
+            <span className="chat-dictation-text">{text}</span>
+            <span className="chat-dictation-clock" aria-hidden="true">
+                {formatClock(elapsed)}{maxSeconds ? ` / ${formatClock(maxSeconds)}` : ''}
+            </span>
+        </div>
+    )
 }
 
 function DictationButton({dictation, disabled = false}) {
@@ -128,29 +253,35 @@ function DictationButton({dictation, disabled = false}) {
     const unavailable = !dictation.available
     const label = dictation.listening
         ? 'Stop dictation'
-        : unavailable
-            ? `Dictation unavailable${dictation.reason ? `: ${dictation.reason}` : ''}`
-            : 'Dictate'
+        : dictation.transcribing
+            ? 'Transcribing…'
+            : unavailable
+                ? `Dictation unavailable${dictation.reason ? `: ${dictation.reason}` : ''}`
+                : 'Dictate'
+    const title = dictation.listening
+        ? 'Stop dictation (Esc)'
+        : !unavailable && !dictation.transcribing ? dictation.title : label
+    const inert = dictation.transcribing || (unavailable && !dictation.listening)
     return (
         <button
             type="button"
-            className={`chat-composer-icon-btn chat-dictation-btn${dictation.listening ? ' is-listening' : ''}`}
-            // aria-disabled rather than disabled when unavailable, so the
-            // tooltip saying why still shows on hover.
-            onClick={unavailable && !dictation.listening ? undefined : dictation.toggle}
-            aria-disabled={unavailable && !dictation.listening ? true : undefined}
+            className={`chat-composer-icon-btn chat-dictation-btn${dictation.listening ? ' is-listening' : ''}${dictation.transcribing ? ' is-transcribing' : ''}`}
+            // aria-disabled rather than disabled, so the tooltip saying why
+            // still shows on hover.
+            onClick={inert ? undefined : dictation.toggle}
+            aria-disabled={inert ? true : undefined}
             onKeyDown={(event) => {
                 if (event.key === 'Escape' && dictation.listening) {
                     event.preventDefault()
                     dictation.stop()
                 }
             }}
-            disabled={disabled && !dictation.listening}
+            disabled={disabled && !dictation.busy}
             aria-pressed={dictation.listening}
             aria-label={label}
-            title={label}
+            title={title}
         >
-            <i className="fas fa-microphone" aria-hidden="true"></i>
+            <i className={`fas fa-${dictation.listening ? 'stop' : 'microphone'}`} aria-hidden="true"></i>
         </button>
     )
 }

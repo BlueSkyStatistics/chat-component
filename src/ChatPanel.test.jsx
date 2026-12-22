@@ -228,4 +228,110 @@ describe('Chat panel: dictation', () => {
         fireEvent.click(button)
         expect(offline.start).not.toHaveBeenCalled()
     })
+
+    // Engines that turn the recording into text after it stops (on-device Whisper, provider APIs).
+    const makeBatchAdapter = (extra = {}) => {
+        const adapter = {callbacks: null, pending: null, ...extra}
+        adapter.stop = vi.fn((options) => {
+            if (options?.cancel) return undefined
+            return new Promise((resolve, reject) => {
+                adapter.pending = {resolve, reject}
+            })
+        })
+        adapter.start = vi.fn(async (callbacks) => {
+            adapter.callbacks = callbacks
+            return adapter.stop
+        })
+        return adapter
+    }
+
+    it('shows Transcribing after the recording stops, then adds the text', async () => {
+        const adapter = makeBatchAdapter({title: 'Dictate. Speech is turned into text on this computer.'})
+        const {input, handler} = await setup({dictation: adapter})
+        fireEvent.change(input, {target: {value: 'Please'}})
+        const mic = screen.getByRole('button', {name: 'Dictate'})
+        expect(mic.getAttribute('title')).toBe('Dictate. Speech is turned into text on this computer.')
+        fireEvent.click(mic)
+        await waitFor(() => expect(adapter.start).toHaveBeenCalled())
+        expect(screen.getByRole('button', {name: 'Send'}).disabled).toBe(true)
+
+        fireEvent.click(screen.getByRole('button', {name: 'Stop dictation'}))
+        expect(screen.getByRole('status').textContent).toMatch(/Turning your speech into text/)
+        expect(screen.getByRole('button', {name: 'Transcribing…'}).getAttribute('aria-disabled')).toBe('true')
+        expect(input.getAttribute('placeholder')).toBe('Transcribing…')
+        // Enter does not send while the words are still on their way.
+        fireEvent.keyDown(input, {key: 'Enter'})
+        expect(handler).not.toHaveBeenCalled()
+
+        await act(async () => adapter.pending.resolve('run an ANOVA'))
+        expect(input.value).toBe('Please run an ANOVA')
+        expect(screen.getByRole('button', {name: 'Dictate'})).toBeTruthy()
+        expect(screen.getByRole('button', {name: 'Send'}).disabled).toBe(false)
+        expect(handler).not.toHaveBeenCalled()
+    })
+
+    it('drops the transcript when the user cancels', async () => {
+        const adapter = makeBatchAdapter()
+        const {input} = await setup({dictation: adapter})
+        fireEvent.click(screen.getByRole('button', {name: 'Dictate'}))
+        await waitFor(() => expect(adapter.start).toHaveBeenCalled())
+        fireEvent.click(screen.getByRole('button', {name: 'Stop dictation'}))
+        fireEvent.click(screen.getByRole('button', {name: 'Cancel'}))
+        expect(adapter.stop).toHaveBeenLastCalledWith({cancel: true})
+        expect(screen.getByRole('button', {name: 'Dictate'})).toBeTruthy()
+
+        await act(async () => adapter.pending.resolve('too late'))
+        expect(input.value).toBe('')
+    })
+
+    it('reports a transcription failure', async () => {
+        const adapter = makeBatchAdapter()
+        await setup({dictation: adapter})
+        fireEvent.click(screen.getByRole('button', {name: 'Dictate'}))
+        await waitFor(() => expect(adapter.start).toHaveBeenCalled())
+        fireEvent.click(screen.getByRole('button', {name: 'Stop dictation'}))
+        await act(async () => adapter.pending.reject(new Error('The speech model did not start.')))
+        expect(screen.getByText('Dictation stopped: The speech model did not start.')).toBeTruthy()
+        expect(screen.getByRole('button', {name: 'Dictate'})).toBeTruthy()
+    })
+
+    it('shows a timer, warns near the limit and stops there by itself', async () => {
+        const adapter = makeBatchAdapter({maxSeconds: 60})
+        await setup({dictation: adapter})
+        vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'Date']})
+        try {
+            fireEvent.click(screen.getByRole('button', {name: 'Dictate'}))
+            await waitFor(() => expect(adapter.start).toHaveBeenCalled())
+            expect(screen.getByRole('status').textContent).toMatch(/0:00 \/ 1:00/)
+
+            act(() => vi.advanceTimersByTime(12000))
+            expect(screen.getByRole('status').textContent).toMatch(/Listening/)
+            expect(screen.getByRole('status').textContent).toMatch(/0:12 \/ 1:00/)
+
+            act(() => vi.advanceTimersByTime(23000))
+            expect(screen.getByRole('status').textContent).toMatch(/Stopping in 0:25/)
+            expect(adapter.stop).not.toHaveBeenCalled()
+
+            act(() => vi.advanceTimersByTime(25500))
+            expect(adapter.stop).toHaveBeenCalledTimes(1)
+            expect(screen.getByRole('status').textContent).toMatch(/Turning your speech into text/)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('follows an engine that stops by itself', async () => {
+        const adapter = makeBatchAdapter()
+        const {input} = await setup({dictation: adapter})
+        fireEvent.click(screen.getByRole('button', {name: 'Dictate'}))
+        await waitFor(() => expect(adapter.start).toHaveBeenCalled())
+        act(() => adapter.callbacks.onTranscribing())
+        expect(screen.getByRole('status').textContent).toMatch(/Turning your speech into text/)
+        act(() => {
+            adapter.callbacks.onText('make a histogram')
+            adapter.callbacks.onEnd()
+        })
+        expect(input.value).toBe('make a histogram')
+        expect(screen.getByRole('button', {name: 'Dictate'})).toBeTruthy()
+    })
 })

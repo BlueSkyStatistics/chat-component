@@ -12,7 +12,7 @@ import PendingAttachments from './components/PendingAttachments'
 import GuidancePicker from './components/GuidancePicker'
 import QuickPromptsMenu from './components/QuickPromptsMenu'
 import ChatWelcome from './components/ChatWelcome'
-import DictationButton, {useDictation} from './components/DictationButton'
+import DictationButton, {DictationStatus, useDictation} from './components/DictationButton'
 import {deriveConversationTitle, makeConversationId} from './utils/conversationIO'
 import {
     getRuntimeModel,
@@ -1119,7 +1119,8 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
 
     async function handleSubmit(e) {
         e.preventDefault()
-        if (dictation.listening) dictation.stop()
+        // Dictated words arrive after the recording stops: send once they are in the box.
+        if (dictation.busy) return
         // Tier 2 quick prompts become part of the message they were staged
         // for -- so what's shown in the transcript is exactly what was sent,
         // same transparency principle as attachments.
@@ -1258,7 +1259,7 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
     const welcome = options?.welcome && typeof options.welcome === 'object' ? options.welcome : {}
     const inputPlaceholder = options?.inputPlaceholder || DEFAULT_INPUT_PLACEHOLDER
     const disclaimer = typeof options?.disclaimer === 'string' ? options.disclaimer.trim() : DEFAULT_DISCLAIMER
-    const canSend = !!inputValue.trim() || tier2SelectedPrompts.length > 0
+    const canSend = (!!inputValue.trim() || tier2SelectedPrompts.length > 0) && !dictation.busy
     const guidanceCount = tier1SelectedIds.size
     const selectedCredential = selectedModel
         ? credentials.find((credential) => credential.id === selectedModel.credentialId)
@@ -1494,14 +1495,7 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
             )}
 
             <form onSubmit={handleSubmit} className="chat-composer-form border-top m-0">
-                {dictation.listening && (
-                    <div className="chat-dictation-status" role="status">
-                        <span className="chat-dictation-level" aria-hidden="true">
-                            <span></span><span></span><span></span><span></span>
-                        </span>
-                        <span>Listening… Click the microphone or press Esc to stop. Nothing is sent until you press Send.</span>
-                    </div>
-                )}
+                <DictationStatus dictation={dictation}/>
                 <div className="chat-composer">
                     {pendingAttachments.length > 0 && (
                         <button
@@ -1544,7 +1538,7 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                         }}
                         onFocus={() => setInputFocused(true)}
                         onBlur={() => setInputFocused(false)}
-                        placeholder={dictation.listening ? 'Listening…' : inputPlaceholder}
+                        placeholder={dictation.listening ? 'Listening…' : dictation.transcribing ? 'Transcribing…' : inputPlaceholder}
                         aria-label="Message"
                         className="chat-composer-input"
                         rows="1"
