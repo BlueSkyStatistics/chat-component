@@ -6,12 +6,16 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 //
 //   options.dictation = {
 //     // Optional. Whether dictation can be used now. Returns (or resolves to)
-//     // {available: boolean, reason?: string}; reason is shown as the tooltip
-//     // of the disabled button. Called once when the chat mounts.
+//     // {available: boolean, reason?: string, hidden?: boolean}; reason is
+//     // shown as the tooltip of the disabled button, hidden (dictation turned
+//     // off) hides it. Called when the chat mounts and when its settings close.
 //     check() {},
 //     // Optional. Tooltip of the microphone, e.g. where speech is turned
 //     // into text. Default 'Dictate'.
 //     title: '',
+//     // Optional. A Dictation tab in the AI models dialog: see
+//     // settings/DictationSettings.jsx.
+//     settings: {},
 //     // Optional. Longest recording in seconds: the chat shows a timer,
 //     // warns 30 seconds before, and stops by itself at the limit.
 //     maxSeconds: 300,
@@ -51,7 +55,8 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
     // idle | listening | transcribing
     const [phase, setPhase] = useState('idle')
     const [elapsed, setElapsed] = useState(0)
-    const [availability, setAvailability] = useState({available: true, reason: ''})
+    const [availability, setAvailability] = useState({available: true, reason: '', hidden: false})
+    const [checks, setChecks] = useState(0)
     const stopRef = useRef(null)
     const sessionRef = useRef(0)
     const prefixRef = useRef('')
@@ -69,7 +74,7 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
     useEffect(() => {
         let cancelled = false
         if (!adapter?.check) {
-            setAvailability({available: true, reason: ''})
+            setAvailability({available: true, reason: '', hidden: false})
             return undefined
         }
         Promise.resolve()
@@ -79,15 +84,19 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
                 setAvailability({
                     available: result?.available !== false,
                     reason: result?.reason || '',
+                    hidden: result?.hidden === true,
                 })
             })
             .catch((error) => {
-                if (!cancelled) setAvailability({available: false, reason: toMessage(error)})
+                if (!cancelled) setAvailability({available: false, reason: toMessage(error), hidden: false})
             })
         return () => {
             cancelled = true
         }
-    }, [adapter])
+    }, [adapter, checks])
+
+    // Asks the adapter again, e.g. after its settings changed.
+    const refresh = useCallback(() => setChecks((n) => n + 1), [])
 
     const finish = useCallback((session) => {
         if (session !== sessionRef.current) return
@@ -207,6 +216,8 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
         enabled: !!adapter?.start,
         available: availability.available,
         reason: availability.reason,
+        hidden: availability.hidden,
+        refresh,
         title: adapter?.title || 'Dictate',
         listening,
         transcribing,
@@ -252,7 +263,7 @@ export function DictationStatus({dictation}) {
 }
 
 function DictationButton({dictation, disabled = false}) {
-    if (!dictation.enabled) return null
+    if (!dictation.enabled || (dictation.hidden && !dictation.busy)) return null
     const unavailable = !dictation.available
     const label = dictation.listening
         ? 'Stop dictation'

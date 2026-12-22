@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+import React from 'react'
+import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react'
+import {afterEach, describe, expect, it, vi} from 'vitest'
+import Settings from '../Settings'
+import DictationSettings from './DictationSettings'
+
+afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+})
+
+const makeSettings = (overrides = {}) => {
+    let values = {enabled: true, microphoneId: '', model: 'standard', livePreview: true, hints: true}
+    let highInstalled = false
+    const settings = {
+        load: vi.fn(async () => ({...values})),
+        save: vi.fn(async (patch) => {
+            values = {...values, ...patch}
+            return {...values}
+        }),
+        microphones: vi.fn(async () => [{id: 'brio', label: 'Microphone (Logitech BRIO)'}, {id: 'usb', label: 'Microphone (USB Audio)'}]),
+        models: vi.fn(async () => [
+            {id: 'standard', name: 'Standard', description: 'Included with BlueSky.', installed: true},
+            {id: 'high', name: 'Higher accuracy', description: 'Better with unusual words.', size: 264477561, installed: highInstalled},
+        ]),
+        download: vi.fn(async (id, onProgress) => {
+            onProgress(0.25)
+            highInstalled = true
+        }),
+        cancelDownload: vi.fn(),
+        test: vi.fn(async () => ({text: 'testing one two three', seconds: 0.6, peak: 0.3})),
+        privacy: 'Nowhere. Speech is turned into text on this computer.',
+        note: 'The speech model understands English.',
+        ...overrides,
+    }
+    return settings
+}
+
+const renderTab = async (settings = makeSettings(), onError = vi.fn()) => {
+    render(<DictationSettings settings={settings} onError={onError}/>)
+    await screen.findByRole('checkbox', {name: /^Dictation/})
+    return {settings, onError}
+}
+
+describe('Dictation settings', () => {
+    it('shows the saved settings, the microphones and where the voice goes', async () => {
+        await renderTab()
+        expect(screen.getByRole('checkbox', {name: /^Dictation/}).checked).toBe(true)
+        const mic = screen.getByRole('combobox', {name: 'Microphone'})
+        expect([...mic.options].map((o) => o.textContent)).toEqual(['System default', 'Microphone (Logitech BRIO)', 'Microphone (USB Audio)'])
+        expect(screen.getByRole('radio', {name: 'Standard'}).checked).toBe(true)
+        expect(screen.getByRole('radio', {name: 'Higher accuracy'}).disabled).toBe(true)
+        expect(screen.getByText(/Nowhere\. Speech is turned into text on this computer\./)).toBeTruthy()
+        expect(screen.getByText('The speech model understands English.')).toBeTruthy()
+    })
+
+    it('saves each change straight away', async () => {
+        const {settings} = await renderTab()
+        fireEvent.change(screen.getByRole('combobox', {name: 'Microphone'}), {target: {value: 'brio'}})
+        fireEvent.click(screen.getByRole('checkbox', {name: /Show words as you speak/}))
+        fireEvent.click(screen.getByRole('checkbox', {name: /recognise statistics terms/}))
+        await waitFor(() => expect(settings.save).toHaveBeenCalledTimes(3))
+        expect(settings.save.mock.calls.map((c) => c[0])).toEqual([{microphoneId: 'brio'}, {livePreview: false}, {hints: false}])
+
+        fireEvent.click(screen.getByRole('checkbox', {name: /^Dictation/}))
+        await waitFor(() => expect(settings.save).toHaveBeenLastCalledWith({enabled: false}))
+        expect(screen.queryByRole('combobox', {name: 'Microphone'})).toBeNull()
+    })
+
+    it('downloads the higher-accuracy model and switches to it', async () => {
+        let finish
+        const settings = makeSettings()
+        const models = settings.models
+        settings.download = vi.fn((id, onProgress) => new Promise((resolve) => {
+            onProgress(0.4)
+            finish = resolve
+        }))
+        await renderTab(settings)
+        fireEvent.click(screen.getByRole('button', {name: 'Download (264 MB)'}))
+        expect(await screen.findByText('40%')).toBeTruthy()
+        expect(screen.getByRole('progressbar', {name: 'Downloading Higher accuracy'})).toBeTruthy()
+
+        settings.models = vi.fn(async () => (await models()).map((m) => ({...m, installed: true})))
+        await act(async () => finish())
+        await waitFor(() => expect(settings.save).toHaveBeenLastCalledWith({model: 'high'}))
+        expect(screen.getByRole('radio', {name: 'Higher accuracy'}).checked).toBe(true)
+        expect(screen.queryByRole('progressbar')).toBeNull()
+    })
+
+    it('reports a failed download, but not a cancelled one', async () => {
+        const settings = makeSettings({download: vi.fn().mockRejectedValue(new Error('The download was interrupted.'))})
+        const {onError} = await renderTab(settings)
+        fireEvent.click(screen.getByRole('button', {name: /Download/}))
+        await waitFor(() => expect(onError).toHaveBeenCalledWith('The download was interrupted.'))
+        expect(screen.getByRole('button', {name: /Download/})).toBeTruthy()
+
+        cleanup()
+        const cancelled = makeSettings({download: vi.fn().mockRejectedValue(Object.assign(new Error('x'), {cancelled: true}))})
+        const second = await renderTab(cancelled)
+        fireEvent.click(screen.getByRole('button', {name: /Download/}))
+        await waitFor(() => expect(screen.getByRole('button', {name: /Download/})).toBeTruthy())
+        expect(second.onError).not.toHaveBeenCalled()
+    })
+
+    it('tests the microphone: what it heard, or that it heard nothing', async () => {
+        let finish
+        const settings = makeSettings({
+            test: vi.fn(({onLevel}) => new Promise((resolve) => {
+                onLevel(0.5)
+                finish = resolve
+            })),
+        })
+        await renderTab(settings)
+        fireEvent.change(screen.getByRole('combobox', {name: 'Microphone'}), {target: {value: 'usb'}})
+        fireEvent.click(screen.getByRole('button', {name: 'Test microphone'}))
+        expect(await screen.findByText('Say a sentence now')).toBeTruthy()
+        expect(settings.test).toHaveBeenCalledWith(expect.objectContaining({microphoneId: 'usb', model: 'standard', hints: true}))
+
+        await act(async () => finish({text: 'testing one two three', seconds: 0.6, peak: 0.3}))
+        expect(screen.getByText('Heard: “testing one two three” (in 0.6 s)')).toBeTruthy()
+
+        fireEvent.click(screen.getByRole('button', {name: 'Test microphone'}))
+        await act(async () => finish({text: '', seconds: 0.5, peak: 0.0004}))
+        expect(screen.getByText(/BlueSky heard no sound from “Microphone \(USB Audio\)”/)).toBeTruthy()
+
+        settings.test = vi.fn().mockRejectedValue(new Error('No microphone found.'))
+        fireEvent.click(screen.getByRole('button', {name: 'Test microphone'}))
+        expect(await screen.findByText('No microphone found.')).toBeTruthy()
+    })
+})
+
+describe('Settings tabs', () => {
+    const renderSettings = (dictation) => render(
+        <Settings models={[]} credentials={[]} onSave={vi.fn()} onClose={() => {}} addModelFormVisible dictation={dictation}/>
+    )
+
+    it('has no tabs without dictation settings', () => {
+        renderSettings({start: vi.fn()})
+        expect(screen.queryByRole('tablist')).toBeNull()
+        expect(screen.getByRole('heading', {name: 'AI models'})).toBeTruthy()
+    })
+
+    it('switches between AI models and Dictation, also with the arrow keys', async () => {
+        renderSettings({start: vi.fn(), settings: makeSettings()})
+        const models = screen.getByRole('tab', {name: 'AI models'})
+        expect(models.getAttribute('aria-selected')).toBe('true')
+        expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('bsky-ms-tab-models')
+
+        fireEvent.click(screen.getByRole('tab', {name: 'Dictation'}))
+        expect(screen.getByRole('heading', {name: 'Dictation'})).toBeTruthy()
+        expect(await screen.findByRole('checkbox', {name: /^Dictation/})).toBeTruthy()
+        expect(screen.getByText('Changes save automatically.')).toBeTruthy()
+
+        fireEvent.keyDown(screen.getByRole('tab', {name: 'Dictation'}), {key: 'ArrowRight'})
+        expect(screen.getByRole('heading', {name: 'AI models'})).toBeTruthy()
+        expect(document.activeElement).toBe(screen.getByRole('tab', {name: 'AI models'}))
+    })
+})

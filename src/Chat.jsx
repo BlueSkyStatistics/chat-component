@@ -1570,7 +1570,12 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                     models={models}
                     credentials={credentials}
                     onSave={handleSaveSettings}
-                    onClose={() => setShowSettings(false)}
+                    onClose={() => {
+                        setShowSettings(false)
+                        // Dictation settings may have turned the microphone on or off.
+                        dictation.refresh()
+                    }}
+                    dictation={options?.dictation}
                     addModelFormVisible={options.addModelsAllowed}
                     selectedModelId={selectedModel ? makeModelId(selectedModel) : null}
                     onSelectModel={(modelId) => {

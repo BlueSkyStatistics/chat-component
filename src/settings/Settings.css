@@ -72,6 +72,7 @@
 .bsky-ms .bsky-ms-close:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .bsky-ms-band .bsky-ms-close:focus-visible { outline-color: #fff; }
 .bsky-ms-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+.bsky-ms-body > [role="tabpanel"] { display: flex; flex-direction: column; gap: 16px; }
 .bsky-ms-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; background: var(--bsky-ms-bg); border-top: 1px solid var(--bsky-ms-border); }
 .bsky-ms-foot-note { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--bsky-ms-muted); }
 
@@ -243,3 +244,23 @@
     .bsky-ms-grid-2 { grid-template-columns: minmax(0, 1fr); }
     .bsky-ms-stepper { gap: 14px; }
 }
+
+/* Tabs in the header band (Models | Dictation), drawn like the wizard's steps */
+.bsky-ms-tabs { display: flex; align-items: flex-end; gap: 24px; margin: -10px 0 0; padding: 0 24px; }
+.bsky-ms .bsky-ms-tab { display: flex; align-items: center; gap: 6px; padding: 10px 2px; margin: 0; background: none; border: none; border-bottom: 3px solid transparent; border-radius: 0; font: inherit; font-size: 14px; color: var(--bsky-ms-header-text); cursor: pointer; white-space: nowrap; }
+.bsky-ms .bsky-ms-tab:hover { color: #fff; }
+.bsky-ms .bsky-ms-tab[aria-selected="true"] { color: #fff; font-weight: 500; border-bottom-color: var(--bsky-ms-highlight); }
+.bsky-ms .bsky-ms-tab:focus-visible { outline-color: #fff; }
+
+/* Dictation tab */
+.bsky-ms-switch-row { justify-content: space-between; padding: 12px 16px; background: var(--bsky-ms-bg); border: 1px solid var(--bsky-ms-border); border-radius: 8px; }
+.bsky-ms-check-top { align-items: flex-start; }
+.bsky-ms-check-top > input { margin-top: 2px !important; }
+.bsky-ms-banner-info { background: var(--bsky-ms-info-bg); border-color: var(--bsky-ms-border); }
+.bsky-ms-banner-info > div { display: flex; flex-direction: column; gap: 4px; }
+.bsky-ms-download { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.bsky-ms .bsky-ms-progress { flex: 1; max-width: 240px; height: 8px; accent-color: var(--bsky-ms-accent); }
+.bsky-ms-level { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--bsky-ms-muted); }
+.bsky-ms-level-track { width: 140px; height: 8px; border-radius: 4px; background: var(--bsky-ms-divider); overflow: hidden; }
+.bsky-ms-level-fill { display: block; height: 100%; background: var(--bsky-ms-accent); transition: width 80ms linear; }
+@media (prefers-reduced-motion: reduce) { .bsky-ms-level-fill { transition: none; } }

@@ -171,8 +171,15 @@ describe('Chat panel: dictation', () => {
         return adapter
     }
 
-    it('has no microphone without a host adapter', async () => {
+    it('has no microphone without a host adapter, or when dictation is turned off', async () => {
         await setup()
+        expect(screen.queryByRole('button', {name: /Dictat/})).toBeNull()
+        cleanup()
+
+        let hidden = true
+        const adapter = {check: vi.fn(() => ({available: false, hidden})), start: vi.fn()}
+        await setup({dictation: adapter})
+        await waitFor(() => expect(adapter.check).toHaveBeenCalled())
         expect(screen.queryByRole('button', {name: /Dictat/})).toBeNull()
     })
 

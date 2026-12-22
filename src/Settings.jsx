@@ -3,6 +3,7 @@ import {createCredentialId, getCredentialLabel} from './utils/modelConfig'
 import {getAzureAccessToken} from './utils/providers/azureAuth'
 import ConnectionCard from './settings/ConnectionCard'
 import ConnectionWizard from './settings/ConnectionWizard'
+import DictationSettings from './settings/DictationSettings'
 import {AZURE_CHAT_SCOPE, PROVIDERS, applyModelSelection} from './settings/settingsModel'
 import './settings/Settings.css'
 
@@ -71,6 +72,39 @@ function ModelInUse({groups, selectedModelId, onSelectModel, editable}) {
     )
 }
 
+const TABS = [{id: 'models', label: 'AI models'}, {id: 'dictation', label: 'Dictation'}]
+
+/** Models | Dictation, in the header band. Arrow keys move between them. */
+function SettingsTabs({tab, onChange}) {
+    const onKeyDown = (event) => {
+        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+        event.preventDefault()
+        const index = TABS.findIndex((item) => item.id === tab)
+        const next = TABS[(index + (event.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]
+        onChange(next.id)
+        document.getElementById(`bsky-ms-tab-${next.id}`)?.focus()
+    }
+    return (
+        <div className="bsky-ms-tabs" role="tablist" aria-label="Settings" onKeyDown={onKeyDown}>
+            {TABS.map((item) => (
+                <button
+                    key={item.id}
+                    id={`bsky-ms-tab-${item.id}`}
+                    type="button"
+                    role="tab"
+                    className="bsky-ms-tab"
+                    aria-selected={tab === item.id}
+                    aria-controls="bsky-ms-tabpanel"
+                    tabIndex={tab === item.id ? 0 : -1}
+                    onClick={() => onChange(item.id)}
+                >
+                    {item.label}
+                </button>
+            ))}
+        </div>
+    )
+}
+
 function ProviderChoices({onPick}) {
     return (
         <div className="bsky-ms-empty">
@@ -95,9 +129,12 @@ function ProviderChoices({onPick}) {
 /**
  * The AI models dialog. `addModelFormVisible` false = the organization manages models: the user
  * can only choose between them. Every change is saved straight away through onSave.
+ * `dictation`: the chat's dictation adapter; with a `settings` object it adds a Dictation tab.
  */
-function Settings({models, credentials, onSave, onClose, addModelFormVisible, selectedModelId, onSelectModel}) {
+function Settings({models, credentials, onSave, onClose, addModelFormVisible, selectedModelId, onSelectModel, dictation, initialTab = 'models'}) {
     const editable = !!addModelFormVisible
+    const hasDictationTab = !!dictation?.settings
+    const [tab, setTab] = useState(hasDictationTab ? initialTab : 'models')
     // {name: 'home'} or {name: 'wizard', mode: 'add' | 'edit' | 'models', credentialId?, provider?}
     const [view, setView] = useState({name: 'home'})
     const [formError, setFormError] = useState('')
@@ -223,6 +260,10 @@ function Settings({models, credentials, onSave, onClose, addModelFormVisible, se
     )
 
     const frame = (props) => <DialogFrame onClose={onClose} {...props}/>
+    // With tabs, the body is the selected tab's panel.
+    const inPanel = (children) => hasDictationTab
+        ? <div id="bsky-ms-tabpanel" role="tabpanel" aria-labelledby="bsky-ms-tab-models">{children}</div>
+        : children
 
     let content
     if (view.name === 'wizard') {
@@ -239,12 +280,34 @@ function Settings({models, credentials, onSave, onClose, addModelFormVisible, se
                 frame={frame}
             />
         )
+    } else if (tab === 'dictation' && hasDictationTab) {
+        content = frame({
+            title: 'Dictation',
+            subtitle: 'Speak your message to the AI Assistant instead of typing it.',
+            header: <SettingsTabs tab={tab} onChange={(next) => { setFormError(''); setTab(next) }}/>,
+            error: formError,
+            body: (
+                <div id="bsky-ms-tabpanel" role="tabpanel" aria-labelledby="bsky-ms-tab-dictation">
+                    <DictationSettings settings={dictation.settings} onError={setFormError}/>
+                </div>
+            ),
+            footer: (
+                <>
+                    <span className="bsky-ms-foot-note">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+                        Changes save automatically.
+                    </span>
+                    <button type="button" className="bsky-ms-btn bsky-ms-btn-primary" onClick={onClose}>Done</button>
+                </>
+            ),
+        })
     } else {
         content = frame({
             title: 'AI models',
+            header: hasDictationTab ? <SettingsTabs tab={tab} onChange={(next) => { setFormError(''); setTab(next) }}/> : undefined,
             subtitle: editable ? 'Pick the model the AI Assistant uses, or connect your own provider.' : 'Pick the model the AI Assistant uses.',
             error: formError,
-            body: (
+            body: inPanel(
                 <>
                     {!editable && (
                         <div className="bsky-ms-banner">
