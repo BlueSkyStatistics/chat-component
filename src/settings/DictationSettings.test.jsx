@@ -130,6 +130,18 @@ describe('Dictation settings', () => {
     })
 })
 
+describe('Dictation settings with one model', () => {
+    it('offers no accuracy choice', async () => {
+        const settings = makeSettings()
+        delete settings.models
+        await renderTab(settings)
+        expect(screen.queryByText('Accuracy')).toBeNull()
+        expect(screen.queryByRole('radio')).toBeNull()
+        fireEvent.click(screen.getByRole('button', {name: 'Test microphone'}))
+        await waitFor(() => expect(settings.test).toHaveBeenCalled())
+    })
+})
+
 describe('Settings tabs', () => {
     const renderSettings = (dictation) => render(
         <Settings models={[]} credentials={[]} onSave={vi.fn()} onClose={() => {}} addModelFormVisible dictation={dictation}/>

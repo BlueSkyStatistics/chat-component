@@ -7,7 +7,8 @@ import React, {useEffect, useRef, useState} from 'react'
 //     load(): Promise<{enabled, microphoneId, model, livePreview, hints}>,
 //     save(patch): Promise<same, after the change>,
 //     microphones(): Promise<[{id, label}]>       id '' is the system default
-//     models(): Promise<[{id, name, description, size?, installed}]>
+//     models?(): Promise<[{id, name, description, size?, installed}]>   an Accuracy
+//                                                 choice, shown when it lists more than one
 //     download?(id, onProgress(fraction)): Promise  a model that isn't installed yet
 //     cancelDownload?(id)
 //     test({microphoneId, model, hints, onLevel(0..1)}): Promise<{text, seconds, peak}>
@@ -37,7 +38,7 @@ function DictationSettings({settings, onError}) {
 
     useEffect(() => {
         mounted.current = true
-        Promise.all([settings.load(), settings.microphones(), settings.models()])
+        Promise.all([settings.load(), settings.microphones(), settings.models ? settings.models() : []])
             .then(([loaded, mics, list]) => {
                 if (!mounted.current) return
                 setValues(loaded)
@@ -165,7 +166,7 @@ function DictationSettings({settings, onError}) {
                         </div>
                     </div>
 
-                    {models.length > 0 && (
+                    {models.length > 1 && (
                         <fieldset className="bsky-ms-fieldset">
                             <legend>Accuracy</legend>
                             {models.map((model) => {
