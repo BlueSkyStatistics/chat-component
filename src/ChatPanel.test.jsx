@@ -26,17 +26,17 @@ vi.mock('./utils/streamingHandlers/tooling', () => ({
     registerModelTool: vi.fn(() => () => {}),
 }))
 
-const makeModelStorage = () => ({
+const makeModelStorage = (credentials = [{id: 'cred-1', label: 'Test credentials'}]) => ({
     getModels: vi.fn().mockResolvedValue([{id: 'model-1', name: 'Test model', credentialId: 'cred-1'}]),
     getSelectedModel: vi.fn().mockResolvedValue('model-1'),
-    getCredentials: vi.fn().mockResolvedValue([{id: 'cred-1', label: 'Test credentials'}]),
+    getCredentials: vi.fn().mockResolvedValue(credentials),
     saveSelectedModel: vi.fn().mockResolvedValue(undefined),
     saveModels: vi.fn().mockResolvedValue(undefined),
     saveCredentials: vi.fn().mockResolvedValue(undefined),
 })
 
-const setup = async (options = {}, handler = vi.fn().mockResolvedValue(undefined)) => {
-    const modelStorage = makeModelStorage()
+const setup = async (options = {}, handler = vi.fn().mockResolvedValue(undefined), credentials) => {
+    const modelStorage = makeModelStorage(credentials)
     const view = render(
         <Chat
             modelStorage={modelStorage}
@@ -346,6 +346,58 @@ describe('Chat panel: dictation', () => {
         } finally {
             vi.useRealTimers()
         }
+    })
+
+    describe('through an AI connection', () => {
+        const openai = {id: 'cred-1', provider: 'openai', label: 'Work OpenAI', apiKey: 'sk-test'}
+        const withSettings = (values) => {
+            const adapter = makeBatchAdapter()
+            let stored = {...values}
+            adapter.settings = {
+                load: vi.fn(async () => ({...stored})),
+                save: vi.fn(async (patch) => { stored = {...stored, ...patch}; return {...stored} }),
+            }
+            return adapter
+        }
+
+        it('asks once before any audio goes to the connection, then hands the recorder the provider', async () => {
+            const adapter = withSettings({enabled: true, engine: 'cred-1', providers: {}, consent: {}})
+            await setup({dictation: adapter}, undefined, [openai])
+            const mic = await screen.findByRole('button', {name: 'Dictate'})
+            await waitFor(() => expect(mic.getAttribute('title')).toBe('Dictate. Audio is sent to OpenAI to turn it into text.'))
+
+            fireEvent.click(mic)
+            expect(await screen.findByRole('dialog', {name: 'Turn on dictation with OpenAI?'})).toBeTruthy()
+            expect(screen.getByText(/your recording is sent to OpenAI \(connection “Work OpenAI”\)/)).toBeTruthy()
+            expect(adapter.start).not.toHaveBeenCalled()
+            fireEvent.click(screen.getByRole('button', {name: 'Not now'}))
+            expect(screen.queryByRole('dialog')).toBeNull()
+            expect(adapter.start).not.toHaveBeenCalled()
+
+            fireEvent.click(screen.getByRole('button', {name: 'Dictate'}))
+            fireEvent.click(await screen.findByRole('button', {name: 'Turn on and start'}))
+            await waitFor(() => expect(adapter.start).toHaveBeenCalledTimes(1))
+            expect(adapter.settings.save).toHaveBeenCalledWith({consent: {'cred-1': true}})
+            expect(adapter.start.mock.calls[0][0].provider).toMatchObject({id: 'cred-1', name: 'OpenAI', mode: 'realtime', model: 'gpt-live-transcribe'})
+            expect(typeof adapter.start.mock.calls[0][0].provider.stream).toBe('function')
+
+            fireEvent.click(screen.getByRole('button', {name: 'Stop dictation'}))
+            await act(async () => adapter.pending.resolve('hello'))
+            // Agreed once: the next dictation starts straight away.
+            fireEvent.click(screen.getByRole('button', {name: 'Dictate'}))
+            await waitFor(() => expect(adapter.start).toHaveBeenCalledTimes(2))
+            expect(screen.queryByRole('dialog')).toBeNull()
+        })
+
+        it('says why the microphone is unavailable when the connection is incomplete or gone', async () => {
+            const azure = {id: 'cred-1', provider: 'azure', label: 'Company Azure', resourceName: 'co', clientId: 'x', tenantId: 'y'}
+            await setup({dictation: withSettings({enabled: true, engine: 'cred-1'})}, undefined, [azure])
+            expect(await screen.findByRole('button', {name: /Dictation unavailable: Enter the name of a transcription deployment/})).toBeTruthy()
+            cleanup()
+
+            await setup({dictation: withSettings({enabled: true, engine: 'gone'})}, undefined, [openai])
+            expect(await screen.findByRole('button', {name: /Dictation unavailable: The connection chosen for dictation no longer exists/})).toBeTruthy()
+        })
     })
 
     it('follows an engine that stops by itself', async () => {

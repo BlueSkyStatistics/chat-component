@@ -130,6 +130,54 @@ describe('Dictation settings', () => {
     })
 })
 
+describe('Dictation settings: transcribe with an AI connection', () => {
+    const openai = {id: 'c1', provider: 'openai', label: 'Work OpenAI', apiKey: 'sk-test'}
+    const azure = {id: 'c2', provider: 'azure', label: 'Company Azure', resourceName: 'companyai'}
+    const other = {id: 'c3', provider: 'unknown', label: 'Something else'}
+
+    it('lists the connections that can transcribe and keeps this computer as the default', async () => {
+        const settings = makeSettings({localLabel: 'This computer · built in, private'})
+        render(<DictationSettings settings={settings} credentials={[openai, azure, other]} onError={vi.fn()}/>)
+        const engine = await screen.findByRole('combobox', {name: 'Transcribe with'})
+        expect([...engine.options].map((o) => o.textContent)).toEqual(['This computer · built in, private', 'Work OpenAI · OpenAI', 'Company Azure · Azure OpenAI'])
+        expect(engine.value).toBe('local')
+        expect(screen.getByRole('checkbox', {name: /Show words as you speak/})).toBeTruthy()
+        expect(screen.getByText(/Nowhere\. Speech is turned into text on this computer/)).toBeTruthy()
+    })
+
+    it('OpenAI: real time or when you stop, with a model, and tests through the connection', async () => {
+        const settings = makeSettings()
+        render(<DictationSettings settings={settings} credentials={[openai]} onError={vi.fn()}/>)
+        fireEvent.change(await screen.findByRole('combobox', {name: 'Transcribe with'}), {target: {value: 'c1'}})
+        await waitFor(() => expect(settings.save).toHaveBeenCalledWith({engine: 'c1'}))
+        expect(screen.getByRole('radio', {name: /As you speak/}).checked).toBe(true)
+        expect(screen.getByRole('combobox', {name: 'Transcription model'}).value).toBe('gpt-live-transcribe')
+        expect(screen.queryByRole('checkbox', {name: /Show words as you speak/})).toBeNull()
+        expect(screen.getByText(/Recordings go to OpenAI only while the microphone is red, through the connection “Work OpenAI”/)).toBeTruthy()
+
+        fireEvent.click(screen.getByRole('radio', {name: /When you stop/}))
+        await waitFor(() => expect(settings.save).toHaveBeenLastCalledWith({providers: {c1: {mode: 'batch', model: '', deployment: ''}}}))
+        expect(screen.getByRole('combobox', {name: 'Transcription model'}).value).toBe('gpt-4o-mini-transcribe')
+        fireEvent.change(screen.getByRole('combobox', {name: 'Transcription model'}), {target: {value: 'gpt-4o-transcribe'}})
+        await waitFor(() => expect(settings.save).toHaveBeenLastCalledWith({providers: {c1: {mode: 'batch', model: 'gpt-4o-transcribe', deployment: ''}}}))
+
+        fireEvent.click(screen.getByRole('button', {name: 'Test microphone'}))
+        await waitFor(() => expect(settings.test).toHaveBeenCalled())
+        expect(settings.test.mock.calls[0][0].provider).toMatchObject({id: 'c1', mode: 'batch', model: 'gpt-4o-transcribe'})
+    })
+
+    it('Azure: needs a deployment name before Test can run', async () => {
+        const settings = makeSettings()
+        render(<DictationSettings settings={settings} credentials={[azure]} onError={vi.fn()}/>)
+        fireEvent.change(await screen.findByRole('combobox', {name: 'Transcribe with'}), {target: {value: 'c2'}})
+        expect(await screen.findByRole('textbox', {name: 'Transcription deployment name'})).toBeTruthy()
+        expect(screen.queryByRole('radio', {name: /As you speak/})).toBeNull()
+        fireEvent.click(screen.getByRole('button', {name: 'Test microphone'}))
+        expect(await screen.findByText(/Enter the name of a transcription deployment/)).toBeTruthy()
+        expect(settings.test).not.toHaveBeenCalled()
+    })
+})
+
 describe('Dictation settings with one model', () => {
     it('offers no accuracy choice', async () => {
         const settings = makeSettings()

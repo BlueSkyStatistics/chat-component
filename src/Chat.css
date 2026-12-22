@@ -897,6 +897,45 @@
     cursor: pointer;
 }
 
+.chat-dictation-consent {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--chat-composer-bg, #fff);
+    color: var(--chat-composer-fg, #1f2a37);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.chat-dictation-consent-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.chat-dictation-consent-actions > button {
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: 6px;
+    font: inherit;
+    cursor: pointer;
+}
+
+.chat-dictation-consent-no {
+    background: transparent;
+    border: 1px solid #b8c3cf;
+    color: inherit;
+}
+
+.chat-dictation-consent-yes {
+    background: var(--chat-send-bg, #2c3d51);
+    border: 1px solid var(--chat-send-bg, #2c3d51);
+    color: var(--chat-send-fg, #fff);
+    font-weight: 600;
+}
+
 .chat-dictation-btn.is-transcribing {
     opacity: 0.55;
     cursor: progress;

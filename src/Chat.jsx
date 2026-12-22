@@ -160,6 +160,8 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
         getText: () => inputValueRef.current,
         setText: setInputValue,
         onError: (message) => setModelNotice(`Dictation stopped: ${message}`),
+        // Dictation can go to one of these connections (AI model settings › Dictation).
+        credentials,
     })
 
     useEffect(() => {

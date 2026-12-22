@@ -1,4 +1,8 @@
 import React, {useEffect, useRef, useState} from 'react'
+import {
+    MODEL_SUGGESTIONS, configProblem, connectionLabel, createDictationProvider, dictationModes, gatewayTranscriptionUrl,
+    providerName, resolveConfig,
+} from '../dictation/providerTranscription'
 
 // The Dictation tab of the AI models dialog. The chat does no speech recognition itself: everything
 // here comes from the host's dictation adapter (options.dictation.settings):
@@ -11,11 +15,16 @@ import React, {useEffect, useRef, useState} from 'react'
 //                                                 choice, shown when it lists more than one
 //     download?(id, onProgress(fraction)): Promise  a model that isn't installed yet
 //     cancelDownload?(id)
-//     test({microphoneId, model, hints, onLevel(0..1)}): Promise<{text, seconds, peak}>
-//                                                 records a few seconds and transcribes them
-//     privacy?: string                            where the recording goes, for the user
+//     test({microphoneId, model, hints, provider, onLevel(0..1)}): Promise<{text, seconds, peak}>
+//                                                 records a few seconds and transcribes them,
+//                                                 with provider when an AI connection is chosen
+//     privacy?: string                            where the recording goes with the host's engine
+//     localLabel?: string                         the host's engine in "Transcribe with"
 //     note?: string                               e.g. which languages it understands
 //   }
+//
+// "Transcribe with" also lists the user's AI connections (credentials) that can transcribe: the
+// choice is saved as engine, each connection's settings under providers[credentialId].
 //
 // Every change is saved straight away, like the rest of the dialog.
 
@@ -27,7 +36,7 @@ const formatSize = (bytes) => {
     return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`
 }
 
-function DictationSettings({settings, onError}) {
+function DictationSettings({settings, credentials = [], onError}) {
     const [values, setValues] = useState(null)
     const [microphones, setMicrophones] = useState([])
     const [models, setModels] = useState([])
@@ -78,7 +87,24 @@ function DictationSettings({settings, onError}) {
         }
     }
 
+    // The AI connection chosen in "Transcribe with", and its settings with defaults filled in.
+    const usable = credentials.filter((credential) => dictationModes(credential).length)
+    const engineId = values?.engine && values.engine !== 'local' ? values.engine : 'local'
+    const credential = engineId === 'local' ? null : credentials.find((item) => item.id === engineId)
+    const savedConfig = (engineId !== 'local' && values?.providers?.[engineId]) || {}
+    const config = credential ? resolveConfig(credential, savedConfig) : null
+    const changeConfig = (patch) => change({providers: {...(values.providers || {}), [engineId]: {...config, ...savedConfig, ...patch}}})
+
     const runTest = async () => {
+        let provider = null
+        if (engineId !== 'local') {
+            const problem = configProblem(credential, savedConfig)
+            if (problem) {
+                setTest({status: 'error', message: problem})
+                return
+            }
+            provider = createDictationProvider(credential, savedConfig)
+        }
         setTest({status: 'recording'})
         setLevel(0)
         try {
@@ -86,6 +112,7 @@ function DictationSettings({settings, onError}) {
                 microphoneId: values.microphoneId,
                 model: values.model,
                 hints: values.hints,
+                ...(provider ? {provider} : {}),
                 onLevel: (value) => mounted.current && setLevel(Math.max(0, Math.min(1, value))),
             })
             if (mounted.current) setTest({status: 'done', ...result})
@@ -99,6 +126,13 @@ function DictationSettings({settings, onError}) {
     }
 
     const silent = test.status === 'done' && typeof test.peak === 'number' && test.peak < SILENT_PEAK
+    const name = credential ? providerName(credential) : ''
+    const privacy = engineId === 'local'
+        ? settings.privacy
+        : credential
+            ? `Recordings go to ${name} only while the microphone is red, through the connection “${connectionLabel(credential)}”. They aren’t saved on this computer; ${name}’s own terms decide how long it keeps them, and it may charge for each minute.`
+            : ''
+    const note = engineId === 'local' ? settings.note : ''
     const micLabel = microphones.find((mic) => mic.id === values.microphoneId)?.label
 
     return (
@@ -113,6 +147,36 @@ function DictationSettings({settings, onError}) {
 
             {values.enabled && (
                 <>
+                    {usable.length > 0 && (
+                        <div className="bsky-ms-field">
+                            <label htmlFor="bsky-ms-dictation-engine">Transcribe with</label>
+                            <select
+                                id="bsky-ms-dictation-engine"
+                                className="bsky-ms-select"
+                                value={engineId}
+                                onChange={(event) => { setTest({status: 'idle'}); change({engine: event.target.value}) }}
+                            >
+                                <option value="local">{settings.localLabel || 'This computer'}</option>
+                                {usable.map((item) => (
+                                    <option key={item.id} value={item.id}>{connectionLabel(item)} · {providerName(item)}</option>
+                                ))}
+                                {engineId !== 'local' && !credential && <option value={engineId}>Removed connection</option>}
+                            </select>
+                            <span className="bsky-ms-help">
+                                {engineId === 'local'
+                                    ? 'Speech is turned into text on this computer. Works offline, with any chat model.'
+                                    : 'Uses this connection’s key or sign-in. The first time you dictate, you’re asked before any audio is sent.'}
+                            </span>
+                        </div>
+                    )}
+
+                    {credential && config && (
+                        <ProviderFields credential={credential} config={config} onChange={changeConfig}/>
+                    )}
+                    {engineId !== 'local' && !credential && (
+                        <div className="bsky-ms-alert bsky-ms-alert-error" role="alert">{configProblem(null)}</div>
+                    )}
+
                     <div className="bsky-ms-field">
                         <label htmlFor="bsky-ms-dictation-mic">Microphone</label>
                         <select
@@ -214,13 +278,13 @@ function DictationSettings({settings, onError}) {
                         </fieldset>
                     )}
 
-                    <label className="bsky-ms-check bsky-ms-check-top">
+                    {engineId === 'local' && <label className="bsky-ms-check bsky-ms-check-top">
                         <input type="checkbox" checked={!!values.livePreview} onChange={(event) => change({livePreview: event.target.checked})}/>
                         <span className="bsky-ms-option-text">
                             <span className="bsky-ms-strong">Show words as you speak</span>
                             <span>Uses more of the computer’s processor while you talk. Turn it off if the computer slows down; the words then appear when you stop.</span>
                         </span>
-                    </label>
+                    </label>}
 
                     <label className="bsky-ms-check bsky-ms-check-top">
                         <input type="checkbox" checked={!!values.hints} onChange={(event) => change({hints: event.target.checked})}/>
@@ -230,12 +294,12 @@ function DictationSettings({settings, onError}) {
                         </span>
                     </label>
 
-                    {(settings.privacy || settings.note) && (
+                    {(privacy || note) && (
                         <div className="bsky-ms-banner bsky-ms-banner-info">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></svg>
                             <div>
-                                {settings.privacy && <span><span className="bsky-ms-strong">Where your voice goes. </span>{settings.privacy}</span>}
-                                {settings.note && <span>{settings.note}</span>}
+                                {privacy && <span><span className="bsky-ms-strong">Where your voice goes. </span>{privacy}</span>}
+                                {note && <span>{note}</span>}
                             </div>
                         </div>
                     )}
@@ -243,6 +307,74 @@ function DictationSettings({settings, onError}) {
                 </>
             )}
         </div>
+    )
+}
+
+// Mode and model for one AI connection.
+function ProviderFields({credential, config, onChange}) {
+    const modes = dictationModes(credential)
+    let gatewayUrl = ''
+    if (credential.provider === 'manual') {
+        try {
+            gatewayUrl = gatewayTranscriptionUrl(credential.endpoint)
+        } catch (error) {
+            gatewayUrl = ''
+        }
+    }
+    return (
+        <>
+            {modes.length > 1 && (
+                <fieldset className="bsky-ms-fieldset">
+                    <legend>Words appear</legend>
+                    {[
+                        ['realtime', 'As you speak (real time)', 'The audio streams to the provider while you talk and the words appear as they’re recognised.'],
+                        ['batch', 'When you stop', 'The recording is sent once you stop. Usually cheaper, and works with more models.'],
+                    ].filter(([id]) => modes.includes(id)).map(([id, title, text]) => (
+                        <label key={id} className={`bsky-ms-option${config.mode === id ? ' bsky-ms-option-selected' : ''}`}>
+                            <input type="radio" name="bsky-ms-dictation-mode" checked={config.mode === id} onChange={() => onChange({mode: id, model: ''})}/>
+                            <span className="bsky-ms-option-text">
+                                <span className="bsky-ms-strong">{title}</span>
+                                <span>{text}</span>
+                            </span>
+                        </label>
+                    ))}
+                </fieldset>
+            )}
+            {credential.provider === 'azure' ? (
+                <div className="bsky-ms-field">
+                    <label htmlFor="bsky-ms-dictation-deployment">Transcription deployment name</label>
+                    <input
+                        id="bsky-ms-dictation-deployment"
+                        className="bsky-ms-input"
+                        value={config.deployment}
+                        placeholder="gpt-4o-mini-transcribe"
+                        onChange={(event) => onChange({deployment: event.target.value})}
+                    />
+                    <span className="bsky-ms-help">A transcription model deployed in {credential.resourceName}.openai.azure.com. Ask your Azure admin if there isn’t one.</span>
+                </div>
+            ) : (
+                <div className="bsky-ms-field">
+                    <label htmlFor="bsky-ms-dictation-model">Transcription model</label>
+                    <input
+                        id="bsky-ms-dictation-model"
+                        className="bsky-ms-input"
+                        list="bsky-ms-dictation-models"
+                        value={config.model}
+                        onChange={(event) => onChange({model: event.target.value})}
+                    />
+                    {credential.provider === 'openai' && (
+                        <datalist id="bsky-ms-dictation-models">
+                            {MODEL_SUGGESTIONS[config.mode].map((model) => <option key={model} value={model}/>)}
+                        </datalist>
+                    )}
+                    <span className="bsky-ms-help">
+                        {credential.provider === 'manual'
+                            ? `Sent to ${gatewayUrl || 'the gateway'}. Not every gateway supports transcription; Test tells you.`
+                            : config.mode === 'realtime' ? 'A live transcription model, such as gpt-live-transcribe.' : 'Such as gpt-4o-mini-transcribe (lower cost) or gpt-4o-transcribe.'}
+                    </span>
+                </div>
+            )}
+        </>
     )
 }
 

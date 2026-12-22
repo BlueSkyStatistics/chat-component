@@ -288,7 +288,7 @@ function Settings({models, credentials, onSave, onClose, addModelFormVisible, se
             error: formError,
             body: (
                 <div id="bsky-ms-tabpanel" role="tabpanel" aria-labelledby="bsky-ms-tab-dictation">
-                    <DictationSettings settings={dictation.settings} onError={setFormError}/>
+                    <DictationSettings settings={dictation.settings} credentials={credentials} onError={setFormError}/>
                 </div>
             ),
             footer: (

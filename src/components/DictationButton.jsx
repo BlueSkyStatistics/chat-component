@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
+import {configProblem, createDictationProvider, providerName, connectionLabel} from '../dictation/providerTranscription'
 
 // Microphone button for dictating a message. The chat does no speech
 // recognition itself: the host passes an adapter as options.dictation, and
@@ -33,8 +34,17 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 //     // The stop function is called with {cancel: true} when the user
 //     // cancels: drop the recording and any transcript still to come.
 //     // Call onError(error) when anything fails.
-//     start({onText, onEnd, onError, onTranscribing}) {},
+//     // provider: set when the user chose one of their AI connections for
+//     // dictation (settings engine): record as usual, then hand the audio to
+//     // provider.transcribe(wav) after stopping, or to provider.stream() while
+//     // recording (provider.mode 'realtime'); see dictation/providerTranscription.js.
+//     start({onText, onEnd, onError, onTranscribing, provider}) {},
 //   }
+//
+// Settings values the chat reads (settings.load()): engine ('local' or a
+// connection's credential id), providers ({[credentialId]: {mode, model,
+// deployment}}) and consent ({[credentialId]: true} once the user agreed to
+// send audio there). The host stores them like the rest.
 //
 // Dictated text goes into the message box after what was already typed. It
 // is never sent automatically: speech recognition often gets terms wrong, so
@@ -51,12 +61,17 @@ export const formatClock = (seconds) => {
 // Seconds before the limit at which the chat warns that it will stop.
 export const DICTATION_WARN_SECONDS = 30
 
-export const useDictation = (adapter, {getText, setText, onError} = {}) => {
-    // idle | listening | transcribing
+export const useDictation = (adapter, {getText, setText, onError, credentials} = {}) => {
+    // idle | consent | listening | transcribing
     const [phase, setPhase] = useState('idle')
     const [elapsed, setElapsed] = useState(0)
     const [availability, setAvailability] = useState({available: true, reason: '', hidden: false})
     const [checks, setChecks] = useState(0)
+    // The AI connection dictation goes to ({name, label}), or null for the host's own engine.
+    const [engine, setEngine] = useState(null)
+    const [consentFor, setConsentFor] = useState(null)
+    const credentialsRef = useRef(credentials)
+    credentialsRef.current = credentials
     const stopRef = useRef(null)
     const sessionRef = useRef(0)
     const prefixRef = useRef('')
@@ -73,19 +88,30 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
 
     useEffect(() => {
         let cancelled = false
-        if (!adapter?.check) {
+        if (!adapter?.check && !adapter?.settings?.load) {
             setAvailability({available: true, reason: '', hidden: false})
+            setEngine(null)
             return undefined
         }
         Promise.resolve()
-            .then(() => adapter.check())
-            .then((result) => {
-                if (cancelled) return
-                setAvailability({
+            .then(() => (adapter.check ? adapter.check() : {available: true}))
+            .then(async (result) => {
+                let next = {
                     available: result?.available !== false,
                     reason: result?.reason || '',
                     hidden: result?.hidden === true,
-                })
+                }
+                let chosen = null
+                const values = adapter.settings?.load ? await adapter.settings.load().catch(() => null) : null
+                if (values?.engine && values.engine !== 'local' && !next.hidden) {
+                    const credential = (credentialsRef.current || []).find((item) => item.id === values.engine)
+                    const problem = configProblem(credential, values.providers?.[values.engine])
+                    if (problem) next = {available: false, reason: problem, hidden: false}
+                    else chosen = {name: providerName(credential), label: connectionLabel(credential)}
+                }
+                if (cancelled) return
+                setEngine(chosen)
+                setAvailability(next)
             })
             .catch((error) => {
                 if (!cancelled) setAvailability({available: false, reason: toMessage(error), hidden: false})
@@ -93,7 +119,7 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
         return () => {
             cancelled = true
         }
-    }, [adapter, checks])
+    }, [adapter, checks, credentials])
 
     // Asks the adapter again, e.g. after its settings changed.
     const refresh = useCallback(() => setChecks((n) => n + 1), [])
@@ -155,8 +181,35 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
         }
     }, [finish])
 
-    const start = useCallback(async () => {
-        if (!adapter?.start || phaseRef.current !== 'idle') return
+    // The provider for the chosen AI connection, null for the host's own engine.
+    const chosenProvider = useCallback(async () => {
+        const values = adapter?.settings?.load ? await adapter.settings.load() : null
+        if (!values?.engine || values.engine === 'local') return {provider: null, values}
+        const credential = (credentialsRef.current || []).find((item) => item.id === values.engine)
+        const config = values.providers?.[values.engine]
+        const problem = configProblem(credential, config)
+        if (problem) throw new Error(problem)
+        return {provider: createDictationProvider(credential, config), values}
+    }, [adapter])
+
+    const start = useCallback(async ({consented = false} = {}) => {
+        if (!adapter?.start || (phaseRef.current !== 'idle' && phaseRef.current !== 'consent')) return
+        let provider = null
+        try {
+            const chosen = await chosenProvider()
+            provider = chosen.provider
+            // The first time audio would go to a connection, the user says yes first.
+            if (provider && !consented && !chosen.values?.consent?.[provider.id]) {
+                setConsentFor(provider)
+                goTo('consent')
+                return
+            }
+        } catch (error) {
+            goTo('idle')
+            callbacksRef.current.onError?.(toMessage(error))
+            return
+        }
+        setConsentFor(null)
         const session = sessionRef.current + 1
         sessionRef.current = session
         const before = callbacksRef.current.getText?.() || ''
@@ -171,6 +224,7 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
                 onTranscribing: () => {
                     if (session === sessionRef.current && phaseRef.current === 'listening') goTo('transcribing')
                 },
+                ...(provider ? {provider} : {}),
             })
             if (session === sessionRef.current) {
                 stopRef.current = stopFn
@@ -181,7 +235,26 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
         } catch (error) {
             fail(session, error)
         }
-    }, [adapter, finish, fail, putText, goTo])
+    }, [adapter, finish, fail, putText, goTo, chosenProvider])
+
+    const acceptConsent = useCallback(async () => {
+        const provider = consentFor
+        if (!provider) return
+        try {
+            const values = await adapter.settings.load()
+            await adapter.settings.save({consent: {...(values?.consent || {}), [provider.id]: true}})
+        } catch (error) {
+            callbacksRef.current.onError?.(toMessage(error))
+            goTo('idle')
+            return
+        }
+        start({consented: true})
+    }, [adapter, consentFor, goTo, start])
+
+    const declineConsent = useCallback(() => {
+        setConsentFor(null)
+        goTo('idle')
+    }, [goTo])
 
     // The recording timer, and the stop at the limit.
     useEffect(() => {
@@ -218,7 +291,10 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
         reason: availability.reason,
         hidden: availability.hidden,
         refresh,
-        title: adapter?.title || 'Dictate',
+        title: engine ? `Dictate. Audio is sent to ${engine.name} to turn it into text.` : adapter?.title || 'Dictate',
+        consent: phase === 'consent' ? consentFor : null,
+        acceptConsent,
+        declineConsent,
         listening,
         transcribing,
         busy: listening || transcribing,
@@ -227,13 +303,29 @@ export const useDictation = (adapter, {getText, setText, onError} = {}) => {
         start,
         stop,
         cancel,
-        toggle: listening ? stop : start,
+        toggle: listening ? stop : () => start(),
     }
 }
 
 // The line above the message box while dictating: what is happening, the
 // timer, and a way out.
 export function DictationStatus({dictation}) {
+    if (dictation.consent) {
+        const {name, label} = dictation.consent
+        return (
+            <div className="chat-dictation-consent" role="dialog" aria-labelledby="chat-dictation-consent-title">
+                <strong id="chat-dictation-consent-title">Turn on dictation with {name}?</strong>
+                <span>
+                    While the microphone is red, your recording is sent to {name}{label ? ` (connection “${label}”)` : ''} to turn it into text.
+                    Nothing is sent to the chat until you press Send. {name} may charge for each minute of audio.
+                </span>
+                <span className="chat-dictation-consent-actions">
+                    <button type="button" className="chat-dictation-consent-no" onClick={dictation.declineConsent}>Not now</button>
+                    <button type="button" className="chat-dictation-consent-yes" onClick={dictation.acceptConsent} autoFocus>Turn on and start</button>
+                </span>
+            </div>
+        )
+    }
     if (dictation.transcribing) {
         return (
             <div className="chat-dictation-status" role="status">
@@ -275,7 +367,7 @@ function DictationButton({dictation, disabled = false}) {
     const title = dictation.listening
         ? 'Stop dictation (Esc)'
         : !unavailable && !dictation.transcribing ? dictation.title : label
-    const inert = dictation.transcribing || (unavailable && !dictation.listening)
+    const inert = dictation.transcribing || !!dictation.consent || (unavailable && !dictation.listening)
     return (
         <button
             type="button"
