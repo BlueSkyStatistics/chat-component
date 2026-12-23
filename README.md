@@ -149,6 +149,30 @@ initChatComponent('chat-container', myModelStorage, new LocalStorageConversation
 initChatComponent('chat-container', myModelStorage);
 ```
 
+### Rendering the chat in your own React tree
+
+`initChatComponent` creates a React root of its own in the container. A host
+that is itself a React app can render the chat as a component instead, with
+its own React (one copy, one root):
+
+```jsx
+import {BlueSkyChat, registerModelTool} from '@bluesky/chat';
+
+<BlueSkyChat
+  modelStorage={myModelStorage}
+  conversationStorage={myConversationStorage}
+  onConversationError={onError}
+  options={{addModelsAllowed: true, showToolCalls: false}}
+/>
+```
+
+The props are `initChatComponent`'s arguments by name, with the same defaults
+(`modelStorage` a `LocalStorageProvider`, `options` `{addModelsAllowed: true}`,
+`messageStreamingHandler` the built-in `providerStreaming`). Pass new
+`options` to change them at runtime, as `updateChatOptions` does. Tools are
+registered with the exported `registerModelTool` either way
+(`getRegisteredModelTools` and `executeRegisteredToolCall` are exported too).
+
 ### Error handling
 
 `initChatComponent` accepts an optional fourth argument, `onConversationError(err)`,
