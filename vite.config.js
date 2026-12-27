@@ -58,12 +58,17 @@ export default defineConfig({
                 // Ensure we can use it in the browser
                 globals: {
                     react: 'React',
-                    'react-dom': 'ReactDOM'
+                    'react-dom': 'ReactDOM',
+                    'react-dom/client': 'ReactDOM',
+                    'react/jsx-runtime': 'React',
                 }
             },
+            // React and its entry points (react-dom/client, react/jsx-runtime) come from the host app: one React in
+            // the page. Bundling a subpath pulled in a second copy and, in the ES build, left a require('react-dom')
+            // that a host's bundler can't follow.
             external: [
-                'react',
-                'react-dom',
+                /^react(\/.*)?$/,
+                /^react-dom(\/.*)?$/,
                 'bootstrap',
                 '@fortawesome/fontawesome-free'
             ]

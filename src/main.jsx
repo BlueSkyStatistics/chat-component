@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import Chat from './Chat'
+import BlueSkyChat from './BlueSkyChat'
 import { LocalStorageProvider, ModelStorageInterface } from './storage/modelStorage'
 import {
   ConversationStorageInterface,
@@ -122,6 +123,12 @@ function initChatComponent(
 export {
   initChatComponent,
   updateChatOptions,
+  // For a host that renders the chat in its own React tree (see src/BlueSkyChat.jsx)
+  BlueSkyChat,
+  providerStreaming,
+  getRegisteredModelTools,
+  executeRegisteredToolCall,
+  registerModelTool,
   DEFAULT_CHAT_LIMITS,
   DEFAULT_MAX_TOOL_ROUNDS,
   resolveChatLimits,
