@@ -1,4 +1,7 @@
-import {useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
+import AddPromptForm from './AddPromptForm'
+import {Icons} from './BskyDialog'
+import '../settings/Settings.css'
 
 /**
  * Tier 2 "Quick Prompts" picker -- message-level, not conversation-level.
@@ -6,138 +9,165 @@ import {useState} from 'react'
  * badge count) and are folded into the *next* outgoing message only;
  * Chat.jsx clears the selection right after send.
  *
+ * The popup opens above the composer with the scoped .bsky-ms look (as the
+ * Conversation guidance dialog), so the host's dark-dialog .form-control and
+ * .btn rules can't turn its text and buttons white. Done, Escape or a click
+ * outside closes it.
+ *
+ * The user's own prompts (not managed ones) have an edit button, which opens the
+ * same form filled in, with Save and Delete.
+ *
  * Props:
  *  - prompts: merged managed + custom prompt list, each {id, label, promptText, managed}
  *  - allowCustom: whether this host allows the user to add their own Tier 2 prompts
  *  - selectedIds: Set<string>
  *  - onToggle(id)
  *  - onAddCustomPrompt({label, promptText})
+ *  - onUpdateCustomPrompt(id, {label, promptText}): optional; without it there is no edit button
+ *  - onDeleteCustomPrompt(id): optional; without it the edit form has no Delete
  */
-function QuickPromptsMenu({prompts, allowCustom, selectedIds, onToggle, onAddCustomPrompt}) {
-    const [showAddForm, setShowAddForm] = useState(false)
-    const [newLabel, setNewLabel] = useState('')
-    const [newPromptText, setNewPromptText] = useState('')
-    const [addError, setAddError] = useState(null)
+function QuickPromptsMenu({prompts, allowCustom, selectedIds, onToggle, onAddCustomPrompt, onUpdateCustomPrompt, onDeleteCustomPrompt}) {
+    const [open, setOpen] = useState(false)
+    // null (no form), 'new', or the id of the prompt being edited.
+    const [formFor, setFormFor] = useState(null)
+    const wrapperRef = useRef(null)
+    const triggerRef = useRef(null)
+    const count = selectedIds.size
+    const canEdit = allowCustom && !!onUpdateCustomPrompt
+    const editing = formFor && formFor !== 'new' ? prompts.find((prompt) => prompt.id === formFor) : null
 
-    const handleAdd = async (e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        if (!newLabel.trim() || !newPromptText.trim()) return
-        try {
-            await onAddCustomPrompt({label: newLabel.trim(), promptText: newPromptText.trim()})
-            setNewLabel('')
-            setNewPromptText('')
-            setShowAddForm(false)
-            setAddError(null)
-        } catch (err) {
-            setAddError(err?.message || 'Could not save this prompt.')
+    const close = (returnFocus = false) => {
+        setOpen(false)
+        setFormFor(null)
+        if (returnFocus) triggerRef.current?.focus()
+    }
+
+    useEffect(() => {
+        if (!open) return undefined
+        const onMouseDown = (event) => {
+            if (!wrapperRef.current?.contains(event.target)) close()
         }
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault()
+                close(true)
+            }
+        }
+        document.addEventListener('mousedown', onMouseDown)
+        document.addEventListener('keydown', onKeyDown)
+        return () => {
+            document.removeEventListener('mousedown', onMouseDown)
+            document.removeEventListener('keydown', onKeyDown)
+        }
+    }, [open])
+
+    // Errors propagate to AddPromptForm, which shows them above its fields.
+    const handleAdd = async (prompt) => {
+        await onAddCustomPrompt(prompt)
+        setFormFor(null)
+    }
+    const handleSave = async (prompt) => {
+        await onUpdateCustomPrompt(editing.id, prompt)
+        setFormFor(null)
+    }
+    const handleDelete = async () => {
+        await onDeleteCustomPrompt(editing.id)
+        setFormFor(null)
     }
 
     return (
-        <div className="dropup">
+        <div className="chat-quick-prompts" ref={wrapperRef}>
             <button
+                ref={triggerRef}
                 type="button"
-                className={`btn m-0 mr-2 d-inline-flex align-items-center justify-content-center ${selectedIds.size > 0 ? 'btn-primary' : 'btn-secondary'}`}
-                style={{position: 'relative', width: '38px', height: '38px', padding: 0}}
-                data-bs-toggle="dropdown"
-                data-bs-boundary="viewport"
-                aria-expanded="false"
+                className={`chat-composer-icon-btn position-relative${count > 0 ? ' is-active' : ''}`}
+                onClick={() => (open ? close() : setOpen(true))}
+                aria-expanded={open}
+                aria-haspopup="dialog"
                 title="Quick prompts"
+                aria-label={count > 0 ? `Quick prompts, ${count} selected` : 'Quick prompts'}
             >
-                <i className="fas fa-clipboard-check"></i>
-                {selectedIds.size > 0 && (
-                    <span
-                        className="badge rounded-pill bg-primary"
-                        style={{
-                            position: 'absolute',
-                            top: 0,
-                            right: 0,
-                            transform: 'translate(50%, -50%)',
-                        }}
-                    >
-                        {selectedIds.size}
-                    </span>
-                )}
+                <i className="fas fa-clipboard-check" aria-hidden="true"></i>
+                {count > 0 && <span className="chat-composer-badge">{count}</span>}
             </button>
-            <div className="dropdown-menu quick-prompts-dropdown p-2" style={{minWidth: '270px'}} onClick={(e) => e.stopPropagation()}>
-                <div className="px-2 pb-2 mb-2 border-bottom">
-                    <strong className="small">Quick Prompts</strong>
-                    <div className="small text-muted">Added to this message only -- cleared after you send.</div>
-                </div>
 
-                {prompts.length === 0 && (
-                    <p className="small text-muted fst-italic px-2">No quick prompts are configured yet.</p>
-                )}
-
-                <div className="list-group list-group-flush mb-3" style={{maxHeight: '220px', overflowY: 'auto'}}>
-                    {prompts.map((prompt) => (
-                        <label key={prompt.id} className="list-group-item py-1 px-2 d-flex align-items-center gap-2">
-                            <input
-                                type="checkbox"
-                                className="form-check-input flex-shrink-0"
-                                style={{
-                                    position: 'static',
-                                    margin: 0,
-                                    width: '1em',
-                                    height: '1em',
-                                    minWidth: '1em',
-                                    minHeight: '1em',
-                                }}
-                                checked={selectedIds.has(prompt.id)}
-                                onChange={() => onToggle(prompt.id)}
-                            />
-                            <span className="small">{prompt.label}</span>
-                        </label>
-                    ))}
-                </div>
-
-                {allowCustom && (
-                    <div className="border-top pt-3 px-2">
-                        {!showAddForm ? (
-                            <button
-                                type="button"
-                                className="btn btn-sm btn-link p-0"
-                                onClick={() => setShowAddForm(true)}
-                            >
-                                <i className="fas fa-plus me-1"></i>
-                                Add your own
-                            </button>
-                        ) : (
-                            <div className="mt-2">
-                                {addError && <div className="alert alert-danger py-1 px-2 small">{addError}</div>}
-                                <input
-                                    type="text"
-                                    className="form-control form-control-sm mb-2"
-                                    placeholder="Name"
-                                    value={newLabel}
-                                    onChange={(e) => setNewLabel(e.target.value)}
-                                />
-                                <textarea
-                                    className="form-control form-control-sm mb-2"
-                                    placeholder="Prompt text"
-                                    rows="2"
-                                    value={newPromptText}
-                                    onChange={(e) => setNewPromptText(e.target.value)}
-                                />
-                                <div className="d-flex gap-2">
-                                    <button type="button" className="btn btn-sm btn-primary" onClick={handleAdd}>Add</button>
-                                    <button
-                                        type="button"
-                                        className="btn btn-sm btn-link"
-                                        onClick={() => {
-                                            setShowAddForm(false)
-                                            setAddError(null)
-                                        }}
-                                    >
-                                        Cancel
-                                    </button>
-                                </div>
-                            </div>
-                        )}
+            {open && (
+                <div className="bsky-ms bsky-ms-popover" role="dialog" aria-label="Quick prompts">
+                    <div className="bsky-ms-popover-head">
+                        <h2 className="bsky-ms-h3">Quick prompts</h2>
+                        <p className="bsky-ms-help">Added to your next message only, then cleared.</p>
                     </div>
-                )}
-            </div>
+
+                    <div className="bsky-ms-popover-body">
+                        {prompts.length === 0 ? (
+                            <p className="bsky-ms-muted bsky-ms-popover-empty">No quick prompts are configured yet.</p>
+                        ) : (
+                            <ul className="bsky-ms-checklist bsky-ms-checklist-compact">
+                                {prompts.map((prompt) => {
+                                    const checked = selectedIds.has(prompt.id)
+                                    const rowClass = [checked && 'bsky-ms-checked', formFor === prompt.id && 'bsky-ms-editing'].filter(Boolean).join(' ')
+                                    return (
+                                        <li key={prompt.id} className={rowClass}>
+                                            <label>
+                                                <input type="checkbox" checked={checked} onChange={() => onToggle(prompt.id)}/>
+                                                <span className="bsky-ms-truncate bsky-ms-popover-label" title={prompt.label}>{prompt.label}</span>
+                                                {prompt.managed && (
+                                                    <span className="bsky-ms-muted" title="Managed by your organization">
+                                                        <Icons.lock/>
+                                                        <span className="bsky-ms-visually-hidden">Managed by your organization</span>
+                                                    </span>
+                                                )}
+                                            </label>
+                                            {canEdit && !prompt.managed && (
+                                                <button type="button" className="bsky-ms-icon-btn bsky-ms-row-btn"
+                                                        onClick={() => setFormFor(prompt.id)}
+                                                        aria-label={`Edit ${prompt.label}`} title="Edit">
+                                                    <Icons.pen size={14}/>
+                                                </button>
+                                            )}
+                                        </li>
+                                    )
+                                })}
+                            </ul>
+                        )}
+
+                        {editing ? (
+                            <AddPromptForm
+                                key={editing.id}
+                                title="Edit prompt"
+                                textLabel="Prompt text"
+                                initialLabel={editing.label}
+                                initialText={editing.promptText}
+                                submitLabel="Save"
+                                onSubmit={handleSave}
+                                onDelete={onDeleteCustomPrompt ? handleDelete : undefined}
+                                onCancel={() => setFormFor(null)}
+                            />
+                        ) : allowCustom && (formFor === 'new' ? (
+                            <AddPromptForm
+                                key="new"
+                                title="New prompt"
+                                textLabel="Prompt text"
+                                help="Sent with the message it is ticked for. The box grows as you type."
+                                submitLabel="Add prompt"
+                                onSubmit={handleAdd}
+                                onCancel={() => setFormFor(null)}
+                            />
+                        ) : (
+                            <div>
+                                <button type="button" className="bsky-ms-btn bsky-ms-btn-text" onClick={() => setFormFor('new')}>
+                                    <Icons.plus/>
+                                    Add your own prompt
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="bsky-ms-popover-foot">
+                        <button type="button" className="bsky-ms-btn bsky-ms-btn-primary" onClick={() => close(true)}>Done</button>
+                    </div>
+                </div>
+            )}
         </div>
     )
 }

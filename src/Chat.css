@@ -21,6 +21,9 @@
     overflow-anchor: none;
     display: flex;
     flex-direction: column;
+    /* Bubbles keep clear of the edges of the message area. */
+    padding-left: 12px;
+    padding-right: 12px;
 }
 
 /* Anchor messages to the bottom, just above the input. An auto top margin
@@ -446,9 +449,140 @@
     background-color: var(--chat-btn-bg-hover, rgba(128, 128, 128, 0.2));
 }
 
-/* Header: conversation title next to the "+" button. */
+/* Header. Every part of the panel (header, message area, composer, the note under it) keeps the
+   same --chat-gutter from the panel's edges, so their left and right edges line up. */
+.chat-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px var(--chat-gutter, 12px);
+}
+
+/* With a conversation tab the row sits on the message area: the tab is joined to it below. */
+.chat-header.has-tab {
+    align-items: flex-end;
+    padding-bottom: 0;
+}
+
+/* Inline icons keep the size in their width/height attributes (a host may size every svg to 100%). */
+.chat-header svg,
+.chat-welcome-icon svg {
+    width: auto;
+    height: auto;
+    max-width: none;
+    flex: none;
+}
+
+.chat-header-spacer {
+    flex: 1;
+}
+
+.chat-header-actions {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.chat-header.has-tab .chat-header-actions {
+    padding-bottom: 5px;
+}
+
+.chat-header-icon-btn {
+    flex: none;
+    width: 30px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--chat-btn-border, color-mix(in srgb, currentColor 45%, transparent));
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.chat-header-icon-btn:hover {
+    background: var(--chat-btn-bg-hover, rgba(128, 128, 128, 0.2));
+}
+
+.chat-header-icon-btn:focus-visible,
+.chat-tab-rename:focus-visible {
+    outline: 2px solid var(--chat-accent, #0d6efd);
+    outline-offset: 1px;
+}
+
+/* Conversation tab: the message area's colour, so the title reads as the name of the conversation
+   below it. */
+.chat-conversation-tab {
+    flex: 1 1 140px;
+    min-width: 96px;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 6px 0 12px;
+    color: var(--chat-surface-fg, #212529);
+    background: var(--chat-surface, rgba(128, 128, 128, 0.12));
+    border-radius: 8px 8px 0 0;
+}
+
+.chat-conversation-tab-icon {
+    flex: none;
+    color: var(--chat-surface-muted, #5c6670);
+}
+
 .chat-conversation-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--chat-title-size, 13px);
+    font-weight: 600;
+}
+
+.chat-conversation-tab-input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    margin: 0;
+    padding: 0 8px;
+    font: inherit;
+    font-size: var(--chat-title-size, 13px);
+    color: #212529;
+    background: #fff;
+    border: 1px solid var(--chat-card-border, #d3dae3);
+    border-radius: 6px;
+    outline: none;
+}
+
+.chat-conversation-tab-input:focus {
+    border-color: var(--chat-accent, #0d6efd);
+}
+
+.chat-tab-rename {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--chat-surface-muted, #5c6670);
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.chat-tab-rename:hover {
+    background: rgba(0, 0, 0, 0.07);
 }
 
 /* "Thinking..." indicator shown while waiting for the first streamed token. */
@@ -493,11 +627,62 @@
     }
 }
 
-/* Header: model name shrinks with an ellipsis (tail is lost, not the start). */
-.chat-model-info {
+/* Header: "Guidance" chip and model switcher. Outline in the header's text
+   colour when idle; the guidance chip fills with the accent while guidance is
+   active. Hosts theme them through --chat-accent / --chat-accent-fg. */
+.chat-guidance-chip,
+.chat-model-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     min-width: 0;
+    margin: 0;
+    padding: 3px 10px;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-transform: none;
+    letter-spacing: normal;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--chat-btn-border, color-mix(in srgb, currentColor 45%, transparent));
+    border-radius: 999px;
+    cursor: pointer;
 }
 
+.chat-guidance-chip:hover,
+.chat-model-switcher:hover {
+    background-color: var(--chat-btn-bg-hover, rgba(128, 128, 128, 0.2));
+}
+
+.chat-guidance-chip:focus-visible,
+.chat-model-switcher:focus-visible {
+    outline: 2px solid var(--chat-accent, #0d6efd);
+    outline-offset: 1px;
+}
+
+.chat-guidance-chip.is-active {
+    font-weight: 700;
+    color: var(--chat-accent-fg, #fff);
+    background: var(--chat-accent, #0d6efd);
+    border-color: var(--chat-accent, #0d6efd);
+}
+
+.chat-guidance-chip.is-active:hover {
+    background: color-mix(in srgb, var(--chat-accent, #0d6efd), black 8%);
+}
+
+.chat-guidance-chip > i,
+.chat-model-switcher > i {
+    font-size: 10px;
+}
+
+.chat-model-switcher .chat-model-name {
+    max-width: 140px;
+}
+
+/* Header: model name shrinks with an ellipsis (tail is lost, not the start). */
 .chat-model-name {
     max-width: 100%;
     min-width: 0;
@@ -541,4 +726,401 @@
 
 .chat-model-notice-dismiss:hover {
     background: rgba(146, 64, 14, 0.12);
+}
+
+/* Message area: its own surface between the header and the composer, so a
+   host can keep its panel colour on those and give the conversation a light
+   background (--chat-surface). */
+.chat-messages-shell {
+    margin: 0 var(--chat-gutter, 12px);
+    background: var(--chat-surface, transparent);
+    border-radius: 8px;
+}
+
+/* Under the conversation tab, the top corners join the tab. */
+.chat-messages-shell.has-tab {
+    border-radius: 0 0 8px 8px;
+}
+
+/* Welcome screen of a conversation with no user message yet. */
+.chat-welcome {
+    margin: auto 0;
+    padding: 24px 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+    color: var(--chat-surface-fg, inherit);
+}
+
+.chat-messages > .chat-welcome:first-child {
+    margin-top: auto;
+}
+
+.chat-welcome-icon {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    border-radius: 50%;
+    color: var(--chat-welcome-icon-fg, #0a58ca);
+    background: var(--chat-welcome-icon-bg, #e7f1ff);
+}
+
+.chat-welcome-title {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: inherit;
+}
+
+/* {send} in the welcome subtitle: the send button, small and inline with the text. */
+.chat-inline-send {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    margin: -2px 2px 0;
+    vertical-align: -3px;
+    border-radius: 50%;
+    font-size: 10px;
+    color: var(--chat-send-fg, #fff);
+    background: var(--chat-send-bg, #0d6efd);
+}
+
+.chat-welcome-subtitle {
+    margin: 0;
+    max-width: 400px;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    color: var(--chat-surface-muted, #5c6670);
+}
+
+.chat-welcome-starters {
+    width: 100%;
+    max-width: 400px;
+    margin-top: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.chat-welcome-starter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 40px;
+    margin: 0;
+    padding: 8px 12px;
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    text-align: left;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--chat-composer-fg, #212529);
+    background: var(--chat-composer-bg, #fff);
+    border: 1px solid var(--chat-card-border, #d3dae3);
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.chat-welcome-starter > i {
+    flex: none;
+    font-size: 12px;
+    color: var(--chat-surface-muted, #5c6670);
+}
+
+.chat-welcome-starter:hover {
+    border-color: var(--chat-accent, #0d6efd);
+}
+
+.chat-welcome-starter:focus-visible {
+    outline: 2px solid var(--chat-accent, #0d6efd);
+    outline-offset: 1px;
+}
+
+/* Composer: attach, quick prompts, text, microphone and send in one box. */
+.chat-composer-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px var(--chat-gutter, 12px) 8px;
+}
+
+.chat-composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    padding: 4px;
+    color: var(--chat-composer-fg, #212529);
+    background: var(--chat-composer-bg, #fff);
+    border: 1px solid var(--chat-composer-border, #ced4da);
+    border-radius: 12px;
+}
+
+.chat-composer:focus-within {
+    border-color: var(--chat-accent, #0d6efd);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--chat-accent, #0d6efd), transparent 70%);
+}
+
+.chat-composer-input {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 6px 4px;
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 20px;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    outline: none;
+    resize: none;
+    overflow-y: hidden;
+    box-shadow: none;
+}
+
+.chat-composer-input::placeholder {
+    color: var(--chat-composer-placeholder, #6c757d);
+}
+
+/* Dictation: the live preview, until the final text replaces it. */
+.chat-composer-input.is-dictating {
+    color: var(--chat-composer-preview, #6c757d);
+    cursor: default;
+}
+
+.chat-composer-icon-btn,
+.chat-composer-send {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    margin: 0;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.chat-composer-icon-btn {
+    color: var(--chat-composer-icon, #495057);
+    background: transparent;
+}
+
+.chat-composer-icon-btn:hover {
+    background: rgba(0, 0, 0, 0.07);
+}
+
+.chat-composer-icon-btn[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.chat-composer-icon-btn[aria-disabled="true"]:hover {
+    background: transparent;
+}
+
+.chat-composer-badge {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+    min-width: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    color: var(--chat-send-fg, #fff);
+    background: var(--chat-send-bg, #6c757d);
+    border-radius: 8px;
+}
+
+.chat-composer-send {
+    color: var(--chat-send-fg, #fff);
+    background: var(--chat-send-bg, #0d6efd);
+}
+
+.chat-composer-send:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--chat-send-bg, #0d6efd), black 12%);
+}
+
+.chat-composer-send:disabled {
+    cursor: default;
+    opacity: 0.4;
+}
+
+.chat-composer-send.is-stop {
+    background: #c0392b;
+}
+
+.chat-composer-icon-btn:focus-visible,
+.chat-composer-send:focus-visible {
+    outline: 2px solid var(--chat-accent, #0d6efd);
+    outline-offset: 1px;
+}
+
+/* Quick prompts trigger: an icon button like the microphone, the same 32px as the others so its
+   icon lines up with the text. Tinted while prompts are ticked; the popup opens from its wrapper. */
+.chat-composer > .chat-quick-prompts {
+    position: relative;
+    flex: none;
+    display: flex;
+}
+
+.chat-composer-icon-btn.is-active {
+    color: var(--chat-send-bg, #0d6efd);
+    background: color-mix(in srgb, var(--chat-send-bg, #0d6efd) 14%, transparent);
+}
+
+/* Dictation: red pulsing microphone while listening. */
+.chat-dictation-btn.is-listening {
+    color: #fff;
+    background: #c0392b;
+    animation: chat-mic-pulse 1.2s ease-out infinite;
+}
+
+.chat-dictation-btn.is-listening:hover {
+    background: #a93226;
+}
+
+.chat-dictation-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.chat-dictation-level {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 14px;
+}
+
+.chat-dictation-level > span {
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: #e8735f;
+    transform-origin: center;
+    animation: chat-mic-level 0.9s ease-in-out infinite;
+}
+
+.chat-dictation-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.chat-dictation-clock {
+    flex: none;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.chat-dictation-spinner {
+    flex: none;
+}
+
+.chat-dictation-cancel {
+    flex: none;
+    background: transparent;
+    border: 0;
+    padding: 2px 4px;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.chat-dictation-consent {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--chat-composer-bg, #fff);
+    color: var(--chat-composer-fg, #1f2a37);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.chat-dictation-consent-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.chat-dictation-consent-actions > button {
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: 6px;
+    font: inherit;
+    cursor: pointer;
+}
+
+.chat-dictation-consent-no {
+    background: transparent;
+    border: 1px solid #b8c3cf;
+    color: inherit;
+}
+
+.chat-dictation-consent-yes {
+    background: var(--chat-send-bg, #2c3d51);
+    border: 1px solid var(--chat-send-bg, #2c3d51);
+    color: var(--chat-send-fg, #fff);
+    font-weight: 600;
+}
+
+.chat-dictation-btn.is-transcribing {
+    opacity: 0.55;
+    cursor: progress;
+}
+
+.chat-dictation-level > span:nth-child(2) { animation-delay: 0.15s; }
+.chat-dictation-level > span:nth-child(3) { animation-delay: 0.3s; }
+.chat-dictation-level > span:nth-child(4) { animation-delay: 0.45s; }
+
+@keyframes chat-mic-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(192, 57, 43, 0.55); }
+    100% { box-shadow: 0 0 0 8px rgba(192, 57, 43, 0); }
+}
+
+@keyframes chat-mic-level {
+    0%, 100% { transform: scaleY(0.35); }
+    50% { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chat-dictation-btn.is-listening,
+    .chat-dictation-level > span,
+    .chat-dictation-spinner {
+        animation: none;
+    }
+}
+
+/* Under the composer: accuracy note, and the Shift+Enter hint while typing. */
+.chat-composer-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--chat-footer-fg, #5c6670);
+}
+
+.chat-composer-hint {
+    flex: none;
+    margin-left: auto;
 }

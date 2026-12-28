@@ -71,6 +71,7 @@ export const Icons = {
     lock: make(<><rect x="5" y="11" width="14" height="10" rx="2"/>{path('M8 11V7a4 4 0 018 0v4')}</>, 14),
     info: make(<><circle cx="12" cy="12" r="9"/>{path('M12 11v5M12 8h.01')}</>),
     shield: make(path('M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z'), 20),
+    list: make(path('M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01'), 20),
     chats: make(<>{path('M4 5h11a1 1 0 011 1v7a1 1 0 01-1 1H9l-4 3v-3H4a1 1 0 01-1-1V6a1 1 0 011-1z')}{path('M16 9h4a1 1 0 011 1v6a1 1 0 01-1 1h-1v3l-4-3h-3')}</>, 20),
 }
 
