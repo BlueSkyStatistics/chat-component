@@ -63,3 +63,36 @@ describe('GuidancePicker', () => {
         expect(onClose).toHaveBeenCalled()
     })
 })
+
+describe('GuidancePicker editing', () => {
+    const playbooks = [
+        {id: 'p1', label: 'Cite sources', promptText: 'Name the R function.', managed: true},
+        {id: 'p2', label: 'Plain English', promptText: 'Avoid jargon.', managed: false},
+    ]
+
+    it('edits the user\'s own playbook, never the organization\'s', async () => {
+        const onUpdateCustomPrompt = vi.fn().mockResolvedValue(undefined)
+        renderPicker({prompts: playbooks, allowCustom: true, onAddCustomPrompt: vi.fn(), onUpdateCustomPrompt})
+        expect(screen.queryByRole('button', {name: 'Edit Cite sources'})).toBeNull()
+        fireEvent.click(screen.getByRole('button', {name: 'Edit Plain English'}))
+        expect(screen.getByLabelText('Guidance text').value).toBe('Avoid jargon.')
+        fireEvent.change(screen.getByLabelText('Guidance text'), {target: {value: 'Avoid jargon; define any test you name.'}})
+        fireEvent.click(screen.getByRole('button', {name: 'Save'}))
+        await waitFor(() => expect(onUpdateCustomPrompt).toHaveBeenCalledWith('p2', {label: 'Plain English', promptText: 'Avoid jargon; define any test you name.'}))
+    })
+
+    it('has no edit buttons when the organization does not allow custom playbooks', () => {
+        renderPicker({prompts: playbooks, allowCustom: false, onUpdateCustomPrompt: vi.fn()})
+        expect(screen.queryByRole('button', {name: /^Edit /})).toBeNull()
+    })
+
+    it('asks once more before deleting a playbook', async () => {
+        const onDeleteCustomPrompt = vi.fn().mockResolvedValue(undefined)
+        renderPicker({prompts: playbooks, allowCustom: true, onAddCustomPrompt: vi.fn(), onUpdateCustomPrompt: vi.fn(), onDeleteCustomPrompt})
+        fireEvent.click(screen.getByRole('button', {name: 'Edit Plain English'}))
+        fireEvent.click(screen.getByRole('button', {name: 'Delete'}))
+        expect(onDeleteCustomPrompt).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('button', {name: 'Delete?'}))
+        await waitFor(() => expect(onDeleteCustomPrompt).toHaveBeenCalledWith('p2'))
+    })
+})

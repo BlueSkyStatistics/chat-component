@@ -12,6 +12,7 @@ import PendingAttachments from './components/PendingAttachments'
 import GuidancePicker from './components/GuidancePicker'
 import QuickPromptsMenu from './components/QuickPromptsMenu'
 import ChatWelcome from './components/ChatWelcome'
+import ConversationTab from './components/ConversationTab'
 import DictationButton, {DictationStatus, useDictation} from './components/DictationButton'
 import {deriveConversationTitle, makeConversationId} from './utils/conversationIO'
 import {
@@ -31,7 +32,6 @@ import {
 const makeModelId = (model) => model?.id || makeLegacyModelId(model);
 
 const DEFAULT_TITLE = 'New Conversation'
-const DEFAULT_TITLE_MAX_CHARS = 20
 const AUTOSAVE_DEBOUNCE_MS = 500
 const PIN_BOTTOM_THRESHOLD_PX = 80
 // Composer texts a host can replace through options (inputPlaceholder,
@@ -113,6 +113,21 @@ const makeToolTraceMessage = (event) => ({
         status: event.status || 'requested',
     },
 })
+
+// Edits the user's own prompts of one guidance tier (never the managed ones) and saves the list.
+// The host storage still refuses the save when its organization doesn't allow custom prompts.
+async function saveCustomPromptList(storage, library, what, change) {
+    if (!storage) throw new Error(`${what} are not supported here.`)
+    const existingCustom = library.prompts.filter((prompt) => !prompt.managed)
+    await storage.saveCustomPrompts(change(existingCustom))
+}
+
+const withoutId = (ids, id) => {
+    if (!ids.has(id)) return ids
+    const next = new Set(ids)
+    next.delete(id)
+    return next
+}
 
 function Chat({modelStorage, conversationStorage, onConversationError, options, messageStreamingHandler, tier1PromptStorage,
     tier2PromptStorage}) {
@@ -816,6 +831,20 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
         }))
     }, [])
 
+    // Rename from the conversation tab. A saved conversation is updated in storage right away; an
+    // unsaved one keeps the name, which the autosave above then uses instead of deriving one.
+    const renameActiveConversation = useCallback(async (title) => {
+        setConversationMeta((prev) => ({...prev, title}))
+        const storage = conversationStorageRef.current
+        if (!storage || !activeConversationId) return
+        try {
+            const existing = await storage.getConversation(activeConversationId)
+            if (existing) await storage.saveConversation({...existing, title, updatedAt: Date.now()})
+        } catch (err) {
+            reportStorageError(err)
+        }
+    }, [activeConversationId, reportStorageError])
+
     const toggleMessageView = (messageId) => {
         setMessages(messages.map(msg =>
             msg.id === messageId ? {...msg, showRaw: !msg.showRaw} : msg
@@ -1210,6 +1239,32 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
         await refreshTier2Library()
     }, [refreshTier2Library])
 
+    const handleUpdateCustomTier1Prompt = useCallback(async (id, {label, promptText}) => {
+        await saveCustomPromptList(tier1StorageRef.current, tier1LibraryRef.current, 'Custom playbooks',
+            (custom) => custom.map((prompt) => (prompt.id === id ? {...prompt, label, promptText} : prompt)))
+        await refreshTier1Library()
+    }, [refreshTier1Library])
+
+    const handleDeleteCustomTier1Prompt = useCallback(async (id) => {
+        await saveCustomPromptList(tier1StorageRef.current, tier1LibraryRef.current, 'Custom playbooks',
+            (custom) => custom.filter((prompt) => prompt.id !== id))
+        setTier1SelectedIds((prev) => withoutId(prev, id))
+        await refreshTier1Library()
+    }, [refreshTier1Library])
+
+    const handleUpdateCustomTier2Prompt = useCallback(async (id, {label, promptText}) => {
+        await saveCustomPromptList(tier2StorageRef.current, tier2LibraryRef.current, 'Custom quick prompts',
+            (custom) => custom.map((prompt) => (prompt.id === id ? {...prompt, label, promptText} : prompt)))
+        await refreshTier2Library()
+    }, [refreshTier2Library])
+
+    const handleDeleteCustomTier2Prompt = useCallback(async (id) => {
+        await saveCustomPromptList(tier2StorageRef.current, tier2LibraryRef.current, 'Custom quick prompts',
+            (custom) => custom.filter((prompt) => prompt.id !== id))
+        setTier2SelectedIds((prev) => withoutId(prev, id))
+        await refreshTier2Library()
+    }, [refreshTier2Library])
+
     // Recomputed each render rather than memoized -- these lists are short
     // and this mirrors the rest of the file's style (see e.g. selectedModel
     // lookups in handleSaveSettings).
@@ -1255,6 +1310,11 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
         return () => observer.disconnect()
     }, [fitComposerHeight])
 
+    // The tab shows the conversation's name, or "New conversation" until it has one.
+    const tabTitle = conversationMeta.title && conversationMeta.title !== DEFAULT_TITLE
+        ? conversationMeta.title
+        : 'New conversation'
+
     const showWelcome = options?.welcome !== false
         && !isStreaming
         && !messages.some((message) => message?.role === 'user')
@@ -1288,47 +1348,52 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
 
     return (
         <>
-            <div className="d-flex flex-nowrap justify-content-between align-items-center border-bottom py-1 px-3">
-                <div className="d-flex align-items-center gap-1 chat-header-group">
-                    {hasConversationStorage && (
+            <div className={`chat-header${hasConversationStorage ? ' has-tab' : ''}`}>
+                {hasConversationStorage ? (
+                    <ConversationTab
+                        key={activeConversationId || 'new'}
+                        title={tabTitle}
+                        displayTitle={options?.titleMaxChars ? truncateTitle(tabTitle, options.titleMaxChars) : tabTitle}
+                        canRename={!!activeConversationId}
+                        onRename={renameActiveConversation}
+                    />
+                ) : (
+                    <div className="chat-header-spacer"/>
+                )}
+
+                <div className="chat-header-actions chat-header-group">
+                    {hasConversationStorage ? (
                         <>
                             <button
-                                className="btn btn-sm chat-conversations-btn"
+                                type="button"
+                                className="chat-header-icon-btn"
                                 onClick={() => setShowConversations(true)}
                                 title="Conversations"
                                 aria-label="Conversations"
                             >
-                                Conversations
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>
                             </button>
                             <button
-                                className="btn btn-sm btn-link p-1 m-0"
+                                type="button"
+                                className="chat-header-icon-btn"
                                 onClick={startNewConversation}
                                 title="New conversation"
+                                aria-label="New conversation"
                             >
-                                <i className="fas fa-plus"></i>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                             </button>
                         </>
-                    )}
-                    {!hasConversationStorage && (<button
-                        className="btn btn-sm text-danger m-0"
-                        onClick={startNewConversation}
-                        title={hasConversationStorage
-                            ? "Clear conversation (starts a new one)"
-                            : "Clear conversation"}
-                    >
-                        <i className="fas fa-eraser"></i>
-                    </button>)}
-                    {hasConversationStorage && conversationMeta.title && (
-                        <span
-                            className="text-truncate ms-2 chat-conversation-title"
-                            title={conversationMeta.title}
+                    ) : (
+                        <button
+                            type="button"
+                            className="chat-header-icon-btn"
+                            onClick={startNewConversation}
+                            title="Clear conversation"
+                            aria-label="Clear conversation"
                         >
-                            {truncateTitle(conversationMeta.title, options?.titleMaxChars ?? DEFAULT_TITLE_MAX_CHARS)}
-                        </span>
+                            <i className="fas fa-eraser" aria-hidden="true"></i>
+                        </button>
                     )}
-                </div>
-
-                <div className="d-flex align-items-center gap-2 chat-header-group">
                     {hasTier1Storage && (
                         <button
                             type="button"
@@ -1428,7 +1493,7 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                     </button>
                 </div>
             )}
-            <div className="chat-messages-shell flex-grow-1 position-relative">
+            <div className={`chat-messages-shell flex-grow-1 position-relative${hasConversationStorage ? ' has-tab' : ''}`}>
                 <div className="chat-messages py-2" ref={chatMessagesRef}>
                     {showWelcome && (
                         <ChatWelcome
@@ -1496,7 +1561,7 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                 />
             )}
 
-            <form onSubmit={handleSubmit} className="chat-composer-form border-top m-0">
+            <form onSubmit={handleSubmit} className="chat-composer-form m-0">
                 <DictationStatus dictation={dictation}/>
                 <div className="chat-composer">
                     {pendingAttachments.length > 0 && (
@@ -1520,6 +1585,8 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                             selectedIds={tier2SelectedIds}
                             onToggle={toggleTier2Prompt}
                             onAddCustomPrompt={handleAddCustomTier2Prompt}
+                            onUpdateCustomPrompt={handleUpdateCustomTier2Prompt}
+                            onDeleteCustomPrompt={handleDeleteCustomTier2Prompt}
                         />
                     )}
                     <textarea
@@ -1608,6 +1675,8 @@ function Chat({modelStorage, conversationStorage, onConversationError, options, 
                     selectedIds={tier1SelectedIds}
                     onToggle={toggleTier1Prompt}
                     onAddCustomPrompt={handleAddCustomTier1Prompt}
+                    onUpdateCustomPrompt={handleUpdateCustomTier1Prompt}
+                    onDeleteCustomPrompt={handleDeleteCustomTier1Prompt}
                     onClose={() => setShowGuidancePicker(false)}
                 />
             )}

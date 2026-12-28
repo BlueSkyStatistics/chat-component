@@ -1,5 +1,6 @@
 import {useState} from 'react'
 import BskyDialog, {Icons} from './BskyDialog'
+import AddPromptForm from './AddPromptForm'
 
 /**
  * Tier 1 "Conversation Guidance" picker. Applies to the whole conversation:
@@ -13,26 +14,32 @@ import BskyDialog, {Icons} from './BskyDialog'
  *  - selectedIds: Set<string> of currently-selected prompt ids
  *  - onToggle(id): flip one prompt's selection
  *  - onAddCustomPrompt({label, promptText}): only called when allowCustom is true
+ *  - onUpdateCustomPrompt(id, {label, promptText}): optional. The user's own playbooks get an edit
+ *    button only when allowCustom is true (the organization's allowCustomTier1Prompts) and this is given;
+ *    the organization's playbooks are never editable.
+ *  - onDeleteCustomPrompt(id): optional; adds Delete to the edit form
  *  - onClose(): dismiss the picker
  */
-function GuidancePicker({prompts, allowCustom, selectedIds, onToggle, onAddCustomPrompt, onClose}) {
-    const [showAddForm, setShowAddForm] = useState(false)
-    const [newLabel, setNewLabel] = useState('')
-    const [newPromptText, setNewPromptText] = useState('')
-    const [addError, setAddError] = useState(null)
+function GuidancePicker({prompts, allowCustom, selectedIds, onToggle, onAddCustomPrompt, onUpdateCustomPrompt, onDeleteCustomPrompt, onClose}) {
+    // null (no form), 'new', or the id of the playbook being edited.
+    const [formFor, setFormFor] = useState(null)
+    const canEdit = allowCustom && !!onUpdateCustomPrompt
+    const editing = canEdit && formFor && formFor !== 'new'
+        ? prompts.find((prompt) => prompt.id === formFor && !prompt.managed)
+        : null
 
-    const handleAdd = async (e) => {
-        e.preventDefault()
-        if (!newLabel.trim() || !newPromptText.trim()) return
-        try {
-            await onAddCustomPrompt({label: newLabel.trim(), promptText: newPromptText.trim()})
-            setNewLabel('')
-            setNewPromptText('')
-            setShowAddForm(false)
-            setAddError(null)
-        } catch (err) {
-            setAddError(err?.message || 'Could not save this playbook.')
-        }
+    // Errors propagate to AddPromptForm, which shows them above its fields.
+    const handleAdd = async (prompt) => {
+        await onAddCustomPrompt(prompt)
+        setFormFor(null)
+    }
+    const handleSave = async (prompt) => {
+        await onUpdateCustomPrompt(editing.id, prompt)
+        setFormFor(null)
+    }
+    const handleDelete = async () => {
+        await onDeleteCustomPrompt(editing.id)
+        setFormFor(null)
     }
 
     return (
@@ -66,8 +73,8 @@ function GuidancePicker({prompts, allowCustom, selectedIds, onToggle, onAddCusto
                     {prompts.map((prompt) => {
                         const checked = selectedIds.has(prompt.id)
                         return (
-                            <li key={prompt.id}>
-                                <label className={checked ? 'bsky-ms-checked' : ''}>
+                            <li key={prompt.id} className={[checked && 'bsky-ms-checked', formFor === prompt.id && 'bsky-ms-editing'].filter(Boolean).join(' ')}>
+                                <label>
                                     <input type="checkbox" checked={checked} onChange={() => onToggle(prompt.id)}/>
                                     <span className="bsky-ms-option-text">
                                         <span className="bsky-ms-checklist-title">
@@ -82,39 +89,49 @@ function GuidancePicker({prompts, allowCustom, selectedIds, onToggle, onAddCusto
                                         {prompt.description && <span>{prompt.description}</span>}
                                     </span>
                                 </label>
+                                {canEdit && !prompt.managed && (
+                                    <button type="button" className="bsky-ms-icon-btn bsky-ms-row-btn"
+                                            onClick={() => setFormFor(prompt.id)}
+                                            aria-label={`Edit ${prompt.label}`} title="Edit">
+                                        <Icons.pen size={14}/>
+                                    </button>
+                                )}
                             </li>
                         )
                     })}
                 </ul>
             )}
 
-            {allowCustom && (!showAddForm ? (
+            {editing ? (
+                <AddPromptForm
+                    key={editing.id}
+                    title="Edit playbook"
+                    textLabel="Guidance text"
+                    initialLabel={editing.label}
+                    initialText={editing.promptText}
+                    help="Sent to the model with every message in this conversation."
+                    submitLabel="Save"
+                    onSubmit={handleSave}
+                    onDelete={onDeleteCustomPrompt ? handleDelete : undefined}
+                    onCancel={() => setFormFor(null)}
+                />
+            ) : allowCustom && (formFor !== 'new' ? (
                 <div>
-                    <button type="button" className="bsky-ms-btn bsky-ms-btn-text" onClick={() => setShowAddForm(true)}>
+                    <button type="button" className="bsky-ms-btn bsky-ms-btn-text" onClick={() => setFormFor('new')}>
                         <Icons.plus/>
                         Add your own playbook
                     </button>
                 </div>
             ) : (
-                <form onSubmit={handleAdd} className="bsky-ms-card bsky-ms-panel bsky-ms-stack">
-                    <h3 className="bsky-ms-h3">New playbook</h3>
-                    {addError && <div className="bsky-ms-alert bsky-ms-alert-error" role="alert">{addError}</div>}
-                    <div className="bsky-ms-field">
-                        <label htmlFor="bsky-gp-name">Name</label>
-                        <input id="bsky-gp-name" type="text" className="bsky-ms-input" autoFocus
-                               value={newLabel} onChange={(e) => setNewLabel(e.target.value)}/>
-                    </div>
-                    <div className="bsky-ms-field">
-                        <label htmlFor="bsky-gp-text">Guidance text</label>
-                        <textarea id="bsky-gp-text" className="bsky-ms-input bsky-ms-textarea" rows="4"
-                                  value={newPromptText} onChange={(e) => setNewPromptText(e.target.value)}/>
-                        <span className="bsky-ms-help">Sent to the model with every message in this conversation.</span>
-                    </div>
-                    <div className="bsky-ms-actions">
-                        <button type="button" className="bsky-ms-btn" onClick={() => { setShowAddForm(false); setAddError(null) }}>Cancel</button>
-                        <button type="submit" className="bsky-ms-btn bsky-ms-btn-primary" disabled={!newLabel.trim() || !newPromptText.trim()}>Add playbook</button>
-                    </div>
-                </form>
+                <AddPromptForm
+                    key="new"
+                    title="New playbook"
+                    textLabel="Guidance text"
+                    help="Sent to the model with every message in this conversation."
+                    submitLabel="Add playbook"
+                    onSubmit={handleAdd}
+                    onCancel={() => setFormFor(null)}
+                />
             ))}
         </BskyDialog>
     )
