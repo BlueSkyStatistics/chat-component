@@ -41,13 +41,13 @@ const flushPromises = async () => {
 }
 
 describe('Chat auto-scroll', () => {
-    let resizeObserverCallback = null
+    let resizeObserverCallbacks = []
 
     beforeEach(() => {
         vi.restoreAllMocks()
         global.ResizeObserver = class {
             constructor(callback) {
-                resizeObserverCallback = callback
+                resizeObserverCallbacks.push(callback)
             }
             observe() {}
             disconnect() {}
@@ -61,7 +61,7 @@ describe('Chat auto-scroll', () => {
 
     afterEach(() => {
         cleanup()
-        resizeObserverCallback = null
+        resizeObserverCallbacks = []
     })
 
     const setup = async (messageStreamingHandler = vi.fn().mockResolvedValue(undefined)) => {
@@ -118,7 +118,7 @@ describe('Chat auto-scroll', () => {
                 if (clientHeight !== undefined) clientHeightValue = clientHeight
             },
             getScrollTop: () => scrollTopValue,
-            triggerResize: () => resizeObserverCallback?.(),
+            triggerResize: () => resizeObserverCallbacks.forEach((callback) => callback()),
         }
     }
 
@@ -129,7 +129,7 @@ describe('Chat auto-scroll', () => {
         })
         const {scrollContainer, getScrollTop} = await setup(streamingHandler)
 
-        fireEvent.change(screen.getByPlaceholderText('Type a message... (Shift+Enter for new line)'), {
+        fireEvent.change(screen.getByRole('textbox', {name: 'Message'}), {
             target: {value: 'hello'},
         })
         fireEvent.click(screen.getByRole('button', {name: 'Send'}))
@@ -146,7 +146,7 @@ describe('Chat auto-scroll', () => {
         })
         const {scrollContainer, setScrollMetrics, getScrollTop} = await setup(streamingHandler)
 
-        fireEvent.change(screen.getByPlaceholderText('Type a message... (Shift+Enter for new line)'), {
+        fireEvent.change(screen.getByRole('textbox', {name: 'Message'}), {
             target: {value: 'hello'},
         })
         fireEvent.click(screen.getByRole('button', {name: 'Send'}))
@@ -170,7 +170,7 @@ describe('Chat auto-scroll', () => {
         })
         const {scrollContainer, setScrollMetrics} = await setup(streamingHandler)
 
-        fireEvent.change(screen.getByPlaceholderText('Type a message... (Shift+Enter for new line)'), {
+        fireEvent.change(screen.getByRole('textbox', {name: 'Message'}), {
             target: {value: 'hello'},
         })
         fireEvent.click(screen.getByRole('button', {name: 'Send'}))
@@ -219,7 +219,7 @@ describe('Chat tool call visibility', () => {
     const sendMessage = async (container) => {
         await waitFor(() => expect(screen.getByRole('button', {name: 'Send'})).toBeTruthy())
         await flushPromises()
-        fireEvent.change(screen.getByPlaceholderText('Type a message... (Shift+Enter for new line)'), {
+        fireEvent.change(screen.getByRole('textbox', {name: 'Message'}), {
             target: {value: 'hello'},
         })
         fireEvent.click(screen.getByRole('button', {name: 'Send'}))
@@ -274,7 +274,7 @@ describe('Chat request errors', () => {
         )
         await waitFor(() => expect(screen.getByRole('button', {name: 'Send'})).toBeTruthy())
         await flushPromises()
-        fireEvent.change(screen.getByPlaceholderText('Type a message... (Shift+Enter for new line)'), {
+        fireEvent.change(screen.getByRole('textbox', {name: 'Message'}), {
             target: {value: 'hello'},
         })
         fireEvent.click(screen.getByRole('button', {name: 'Send'}))
