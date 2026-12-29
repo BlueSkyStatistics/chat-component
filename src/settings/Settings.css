@@ -68,10 +68,12 @@
 .bsky-ms-head-text { display: flex; flex-direction: column; gap: 2px; }
 .bsky-ms .bsky-ms-title { margin: 0; font-size: 20px; font-weight: 500; line-height: 1.3; color: #fff; }
 .bsky-ms .bsky-ms-subtitle { font-size: 13px; color: var(--bsky-ms-header-text); }
-.bsky-ms .bsky-ms-close { width: 36px; height: 36px; color: #fff; border-radius: 6px; }
-.bsky-ms .bsky-ms-close:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+/* .bsky-ms-icon-btn (later in this file) would otherwise make it grey on the blue header. */
+.bsky-ms .bsky-ms-icon-btn.bsky-ms-close { width: 36px; height: 36px; color: #fff; border-radius: 6px; }
+.bsky-ms .bsky-ms-icon-btn.bsky-ms-close:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .bsky-ms-band .bsky-ms-close:focus-visible { outline-color: #fff; }
 .bsky-ms-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+.bsky-ms-body > [role="tabpanel"] { display: flex; flex-direction: column; gap: 16px; }
 .bsky-ms-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; background: var(--bsky-ms-bg); border-top: 1px solid var(--bsky-ms-border); }
 .bsky-ms-foot-note { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--bsky-ms-muted); }
 
@@ -239,7 +241,63 @@
 .bsky-ms .bsky-ms-icon-btn-danger:hover { background: var(--bsky-ms-danger-bg); color: var(--bsky-ms-danger); }
 .bsky-ms .bsky-ms-icon-btn-armed, .bsky-ms .bsky-ms-icon-btn-armed:hover { background: var(--bsky-ms-danger); color: #fff; }
 
+/* Quick prompts popup (components/QuickPromptsMenu.jsx): opens above the chat composer. */
+.bsky-ms.bsky-ms-popover {
+    position: absolute;
+    left: -5px;
+    bottom: calc(100% + 12px);
+    z-index: 1060;
+    width: min(320px, calc(100vw - 24px));
+    max-height: min(560px, 70vh);
+    background: var(--bsky-ms-bg);
+    border: 1px solid var(--bsky-ms-border);
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+}
+.bsky-ms-popover-head { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 14px 16px 10px; }
+.bsky-ms-popover-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
+/* The body scrolls as one piece; the list and the form keep their full height. */
+.bsky-ms-popover-body > * { flex: none; }
+.bsky-ms-popover-body > .bsky-ms-checklist { max-height: none; overflow: visible; }
+.bsky-ms-popover-empty { font-size: 13px; padding: 2px 4px 0; }
+.bsky-ms-popover-label { flex: 1; }
+.bsky-ms-checklist-compact label { gap: 10px; min-height: 40px; padding: 0 12px; font-size: 14px; }
+.bsky-ms-checklist-compact input[type="checkbox"] { width: 16px; height: 16px; }
+/* A row is the tick label plus, for the user's own prompts, an edit button beside it. */
+.bsky-ms-checklist-compact > li, .bsky-ms-checklist-rich > li { display: flex; align-items: center; }
+.bsky-ms-checklist-rich > li { align-items: flex-start; }
+.bsky-ms-checklist-compact > li > label, .bsky-ms-checklist-rich > li > label { flex: 1; min-width: 0; }
+.bsky-ms-checklist > li.bsky-ms-checked { background: var(--bsky-ms-accent-soft); font-weight: 600; }
+.bsky-ms-checklist > li.bsky-ms-editing { box-shadow: inset 3px 0 0 var(--bsky-ms-accent); }
+.bsky-ms .bsky-ms-row-btn { width: 30px; height: 30px; margin-right: 6px; }
+.bsky-ms-checklist-rich .bsky-ms-row-btn { margin-top: 8px; margin-right: 8px; }
+.bsky-ms-popover-foot { flex: none; display: flex; justify-content: flex-end; padding: 10px 12px; border-top: 1px solid var(--bsky-ms-divider); }
+.bsky-ms .bsky-ms-actions-start { margin-right: auto; }
+.bsky-ms-popover .bsky-ms-add-prompt { padding: 14px; background: var(--bsky-ms-surface); }
+/* Shared add form: the text box grows with its text (AddPromptForm sets the height). */
+.bsky-ms .bsky-ms-autogrow { min-height: 0; line-height: 20px; resize: none; }
+
 @media (max-width: 560px) {
     .bsky-ms-grid-2 { grid-template-columns: minmax(0, 1fr); }
     .bsky-ms-stepper { gap: 14px; }
 }
+
+/* Tabs in the header band (Models | Dictation), drawn like the wizard's steps */
+.bsky-ms-tabs { display: flex; align-items: flex-end; gap: 24px; margin: -10px 0 0; padding: 0 24px; }
+.bsky-ms .bsky-ms-tab { display: flex; align-items: center; gap: 6px; padding: 10px 2px; margin: 0; background: none; border: none; border-bottom: 3px solid transparent; border-radius: 0; font: inherit; font-size: 14px; color: var(--bsky-ms-header-text); cursor: pointer; white-space: nowrap; }
+.bsky-ms .bsky-ms-tab:hover { color: #fff; }
+.bsky-ms .bsky-ms-tab[aria-selected="true"] { color: #fff; font-weight: 500; border-bottom-color: var(--bsky-ms-highlight); }
+.bsky-ms .bsky-ms-tab:focus-visible { outline-color: #fff; }
+
+/* Dictation tab */
+.bsky-ms-switch-row { justify-content: space-between; padding: 12px 16px; background: var(--bsky-ms-bg); border: 1px solid var(--bsky-ms-border); border-radius: 8px; }
+.bsky-ms-check-top { align-items: flex-start; }
+.bsky-ms-check-top > input { margin-top: 2px !important; }
+.bsky-ms-banner-info { background: var(--bsky-ms-info-bg); border-color: var(--bsky-ms-border); }
+.bsky-ms-banner-info > div { display: flex; flex-direction: column; gap: 4px; }
+.bsky-ms-download { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.bsky-ms .bsky-ms-progress { flex: 1; max-width: 240px; height: 8px; accent-color: var(--bsky-ms-accent); }
+.bsky-ms-level { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--bsky-ms-muted); }
+.bsky-ms-level-track { width: 140px; height: 8px; border-radius: 4px; background: var(--bsky-ms-divider); overflow: hidden; }
+.bsky-ms-level-fill { display: block; height: 100%; background: var(--bsky-ms-accent); transition: width 80ms linear; }
+@media (prefers-reduced-motion: reduce) { .bsky-ms-level-fill { transition: none; } }
